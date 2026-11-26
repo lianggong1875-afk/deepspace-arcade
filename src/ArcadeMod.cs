@@ -55,6 +55,7 @@ namespace DeepSpaceArcade
             _registered = false;
             ArcInspect.Hide();
             ArcBurnerAnim.Clear();
+            ArcNewspaperArt.Clear();
             ArcLog.Info("OnDisable");
         }
 
@@ -68,6 +69,7 @@ namespace DeepSpaceArcade
             _registered = false;
             ArcInspect.Hide();
             ArcBurnerAnim.Clear();
+            ArcNewspaperArt.Clear();
             ArcPortrait.Invalidate();
             ArcLog.Info("HotReloadPrepare");
         }

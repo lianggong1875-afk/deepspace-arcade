@@ -7,8 +7,8 @@
 
 | | 版本 | DLL SHA-256 | 状态 |
 | --- | --- | --- | --- |
-| **最新开发版** | `build\latest`（44 源文件，0 Transpiler） | `EC86DC605F41D15E20599F0DC9B25C9CDB6247BF785A9299C4AB5466547BEB39` | 0 警告 0 错误；`appraisal`(142) + `texts`(28) 全绿 |
-| **最新零能力公开版（已装机）** | `build\public`（`-PublicRelease`，已同步至游戏目录） | `701B9EE07809E435187E5FC5FC0FA499EFF8A53D9E126D9AB0CCD9E5B4D2768D` | 0 警告 0 错误；`ModScanner` 校验 `Refused: False`、空能力；Slot 1 真机 `running=True trust=Updated caps=none`，`patchCount=55` |
+| **最新开发版** | `build\latest`（45 源文件，0 Transpiler） | `081B7069042E68B48BCFE058549C788E26C034BCA4EDD9F847C35982D7782736` | 0 警告 0 错误；`appraisal`(142) + `texts`(28) 全绿 |
+| **最新零能力公开版（已装机）** | `build\public`（`-PublicRelease`，已同步至游戏目录） | `80207C47C4DD4604B541AEDB1094357C7A15DE600202EBA80D4BCBC704335521` | 0 警告 0 错误；`ModScanner` 校验 `Refused: False`、空能力；Slot 1 双模组共存实测通过 |
 
 宿主 `Assembly-CSharp.dll`：`725CB999D019DFF1FF31BED353C7F9BB8D81A7605A15DE1F80F5A3A6CF7B1D05`
 
@@ -23,7 +23,7 @@
 | 1c | 顾客立绘（8 张 `1470×1070`） | ✅ | ✅ | ✅ | ✅ texts | ✅ 8/8 注册（ppu=694.8, world=2.116×1.54），无绿边、真机截图居中贴合台面无遮挡 | 已通过 |
 | 2 | 货源资格与发行门槛 | ✅ | ✅ | ✅ | ✅ | ✅ 第 13 天 `thatgame` 未提前解锁，第 14 天准时触发 `arc_news_thatgame_release` | 已通过 |
 | 3 | 逐件实交与刻录（含动画） | ✅ | ✅ | ✅ | ✅ | ✅ 刻录机 8 列雪碧图（`384×48`）装电池即播、拔电池即停、不污染 `spritePath`；跨夜第 13→14 天出盘 `gd_p_brokenring`，新开机器进 `STATE_WORKING` 24/40 锁盘（🔶 7699 电话点选待人走一遍） | 基本通过 |
-| 4 | 报纸／周选／PGA／低迷 | ✅ | ✅ | ✅ | ✅ | ✅ 第 13→14 天每日新闻/周选换周（`+30%`→`+45%`）与 `GetEventPriceEffect` 已验；`arc_pga_awards` 未来排期正常 | 已通过 |
+| 4 | 报纸／周选／PGA／低迷（含配图） | ✅ | ✅ | ✅ | ✅ | ✅ 5 张事件复古版画配图 + 九宫格相框，与 Better Newspapers 共存排版不遮挡实机截图通过；第 13→14 天新闻/换周（`+30%`→`+45%`）已验 | 已通过 |
 | 5 | 付费情报 | ✅ | ✅ | ✅ | ✅ | 🔶 `HasAvailableInformation=True` + `CreateShadyCustomer` 挂接 `arc_pga_awards` day=28 已验；完整付钱揭晓对话待点 | 真机部分通过 |
 | 6 | 概率维修 | ✅ | ✅ | ✅ | ✅ | ✅ 拿错件被拒、无故障不扣材料（25→25）、故障失败扣 1 件加试次（+5%）、100% 清除 `ARC_BURN_FAULT` 已验 | 已通过 |
 | 7 | 盗版查获／罚没／保释 | ✅ | ✅ | ✅ | ✅ | 🔶 `cartelSec` 在场触发 `StartInspection`：两张盗版盘真被没收销毁、台账 `total=2 fine=460` 已验；裁决/1500 保释弹窗分支待人点 | 真机部分通过 |
@@ -63,6 +63,7 @@
 
 | 阶段 | 摘要 |
 | --- | --- |
+| 077 | **蒸馏 Better Newspapers 并实装 5 张《深空电玩》报纸事件配图**：反编译 `NewspaperIllustrations.dll`（工坊 `3839534065`）提炼其 9 色泛黄油墨色板（`#383631`~`#F6F2CF`）+ 2×2 拜耳半色调网点 + 40×40 九宫格磨损相框；生成并转换 5 张 512×512 配图（`arc_news_weekly` / `arc_news_pga` / `arc_news_glut` / `arc_news_leak` / `arc_news_release`）及 `arc_news_frame.png`；新增零能力 `ArcNewspaperArt.cs`（`[HarmonyAfter("mod.local.newspaper.illustrations")]` + `layout1..4Elements` 遍历 + 避让页脚与「柜台笑谈」等栏目），Slot 1 真机开启 Better Newspapers 实测截图零遮挡通过；沉淀 `newsprint-tone.py`、`gen_fz_art.py`、`NewspaperArtHelper.cs`、经验库 16 号及 `probably-stolen-moddev` 技能。 |
 | 076 | **清理历史归档并完成 Slot 1 全链路真机实测与截图核验**：将 §6–§17 及 `031–073` 历史流水归档至 [HISTORY-031-074.md](archive/progress/HISTORY-031-074.md)，删除已作废的买家半身像/盗版痕迹两项过期代办；修复真机发现的 `ArcShowcase.TryTrimTypeTotalValue` 专类计价归零缺陷（`gameVal=220`/`hwVal=420` 恢复正常）；Slot 1 真机逐项实测并截图验收通过：放大镜兼容浮窗与自检面板、标签打印机行名与下拉框、NPC 立绘（`dnpc_buyer_03`）与对峙弹窗、翻新整备、概率维修、展柜派客、盗版查扣台账、`cartelSec` 没收、第 13→14 天跨夜刻录出盘与正式发售新闻。 |
 | 075 | **对齐 Vanilla Machine Animations 重构刻录机动画与修复市场补丁**：反编译蒸馏 `Vanilla Machine Animations`（`3839773708`），将散图合并为 8 列雪碧图 `arc_burner_running__frames.png`（384×48），重构 `ArcBurnerAnim` 走 `ValidateSelectLocked` + 零存档污染 `Image.sprite` 替换 + `MachineHelper.CanPower` 实时供电判定（彻底修好放电池不生效/拔电池不停）；查证同款机器估价差异源自原版子物品价值累加（780 基础 + 电池/芯片/盘）；修复 `ArcMarketEventFeaturePatch` 目标方法错误；沉淀 `pack-spritesheet.py`、`SpriteSheetMachineAnim.cs`、经验库 15 号及 `probably-stolen-moddev` 技能。 |
 | 074 | **建立本地 Git 仓库与规范重构瘦身**：清理 80+ 历史临时构建/冗余拆分与假断言；重写 `AGENTS.md` 与编程规范；8 大模块去重瘦身、手写 IL Transpiler 53→0。 |
