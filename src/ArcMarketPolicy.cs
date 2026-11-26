@@ -440,7 +440,7 @@ namespace DeepSpaceArcade
                 {
                     plan.MarkLeakMissed = true;
                 }
-                else if (day >= ArcSupplyPolicy.ThatGameLeakDay)
+                else if (day >= ArcSupply.ThatGameLeakDay)
                 {
                     plan.PublishLeakNews = true;
                     plan.PublishLeakNewsDuration = RemainingDays(day, end);
@@ -453,7 +453,7 @@ namespace DeepSpaceArcade
                 {
                     plan.MarkReleaseMissed = true;
                 }
-                else if (day >= ArcSupplyPolicy.ThatGameReleaseDay)
+                else if (day >= ArcSupply.ThatGameReleaseDay)
                 {
                     plan.PublishReleaseNews = true;
                     plan.PublishReleaseNewsDuration = RemainingDays(day, end);
@@ -464,13 +464,13 @@ namespace DeepSpaceArcade
         /// <summary>泄露新闻窗口的最后一天（含）。</summary>
         internal static int LeakWindowEnd
         {
-            get { return ArcSupplyPolicy.ThatGameLeakDay + NewsDuration - 1; }
+            get { return ArcSupply.ThatGameLeakDay + NewsDuration - 1; }
         }
 
         /// <summary>正式发行新闻窗口的最后一天（含）。</summary>
         internal static int ReleaseWindowEnd
         {
-            get { return ArcSupplyPolicy.ThatGameReleaseDay + NewsDuration - 1; }
+            get { return ArcSupply.ThatGameReleaseDay + NewsDuration - 1; }
         }
 
         /// <summary>从 day 到窗口结束日还剩几天（含今天，至少 1）。</summary>

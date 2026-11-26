@@ -352,8 +352,7 @@ namespace DeepSpaceArcade
                 // 用**宿主原有材料图**做开发占位的物品（维修零件就是这一类）不是 mod 贴图，
                 // 单看 atlas 会把它误判成"引擎返回的空白占位"。私有标记才是权威：
                 // 有它就说明这件确实是我们的工厂造出来的，不再重造第二件。
-                try { if (__result != null && __result.IsTag(ArcRepairPolicy.TagModItem)) return; }
-                catch { }
+                if (__result != null && __result.IsTag(ArcRepair.TagModItem)) return;
 
                 GameItem mine = ArcRegistry.Build(identifier);
                 if (mine == null) return;

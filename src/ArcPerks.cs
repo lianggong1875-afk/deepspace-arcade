@@ -122,8 +122,7 @@ namespace DeepSpaceArcade
         private static void GiveMirror(string titleKey)
         {
             int day = PerkDay();
-            string deny = ArcSupplyPolicy.DenyReason(titleKey, ArcSupplyEdition.Pirate, day,
-                                                     ArcSupplyChannel.OpeningKit);
+            string deny = ArcSupply.DenyReason(titleKey, ArcSupplyEdition.Pirate, day, ArcSupplyChannel.OpeningKit);
             if (deny != null)
             {
                 ArcLog.Info("perk mirror skipped: " + titleKey + " (" + deny + ")");
@@ -137,7 +136,7 @@ namespace DeepSpaceArcade
         {
             int day = PerkDay();
             ArcSupplyEdition edition = genuine ? ArcSupplyEdition.Genuine : ArcSupplyEdition.Pirate;
-            string deny = ArcSupplyPolicy.DenyReason(titleKey, edition, day, channel);
+            string deny = ArcSupply.DenyReason(titleKey, edition, day, channel);
             if (deny != null)
             {
                 ArcLog.Info("perk disc skipped: " + titleKey + " (" + deny + ")");

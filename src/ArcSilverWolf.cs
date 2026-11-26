@@ -83,12 +83,7 @@ namespace DeepSpaceArcade
             try
             {
                 ArcPortrait.Register();
-                // 换档/读档先把交付的执行守卫与探针残留作废：
-                // 上一份存档里"正在交付"的窄作用域不能续到新世界上。
                 ArcDelivery.OnWorldLoaded();
-                ArcDeliveryProbeAudit.Once();
-                // 维修的进程内状态（有效启动世代 / 动作票）同样不能跨档：
-                // 故障记录本身挂在机器物件上，跟着存档走。
                 ArcRepair.OnWorldLoaded();
                 if (ArcState.Has(ArcState.FlagIntroDone))
                 {
@@ -335,12 +330,12 @@ namespace DeepSpaceArcade
         private static ArcDiscs.Title FindOpeningKitPair(int day)
         {
             ArcDiscs.Title hot = ArcRelease.CurrentTitle();
-            if (hot != null && ArcSupplyPolicy.BothEditionsAvailable(hot.Key, day, ArcSupplyChannel.OpeningKit))
+            if (hot != null && ArcSupply.BothEditionsAvailable(hot.Key, day, ArcSupplyChannel.OpeningKit))
                 return hot;
 
             List<ArcDiscs.Title> pool = ArcSupply.EligibleGenuineTitles(day);
             for (int i = 0; i < pool.Count; i++)
-                if (ArcSupplyPolicy.BothEditionsAvailable(pool[i].Key, day, ArcSupplyChannel.OpeningKit))
+                if (ArcSupply.BothEditionsAvailable(pool[i].Key, day, ArcSupplyChannel.OpeningKit))
                     return pool[i];
             return null;
         }

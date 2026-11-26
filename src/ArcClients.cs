@@ -485,7 +485,7 @@ namespace DeepSpaceArcade
                 string key = RandomTitleKey();
                 ArcSupplyEdition edition = genuine ? ArcSupplyEdition.Genuine : ArcSupplyEdition.Pirate;
 
-                string deny = ArcSupplyPolicy.DenyReason(key, edition, day, ArcSupplyChannel.VendorSale);
+                string deny = ArcSupply.DenyReason(key, edition, day, ArcSupplyChannel.VendorSale);
                 if (deny != null) { blocked++; continue; }   // 这一件不发；计划数与实际投放数分开记
 
                 Place((genuine ? ArcDiscs.PrefixGenuine : ArcDiscs.PrefixPirate) + key);
