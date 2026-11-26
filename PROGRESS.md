@@ -1,16 +1,15 @@
 # 《深空电玩》v0.2.0｜进度与交接
 
 > 这一页只回答三件事：**哪些做完了**（§1）、**接下来做什么**（§2）、**证据在哪**（§3）。
-> 阶段流水、鲸鱼批次交接单、回执与踩坑现场全部搬去了 [PROGRESS-ARCHIVE.md](archive/progress/PROGRESS-ARCHIVE.md)，**只作证明材料，不参与状态判断**。
->
-> 依据：[A0 检查单 §3、§4、§5](../共享开发/tavernweave/A0_驾驭工程从零搭建检查单.md#L67-L131)；源码、落盘、实际加载、游戏运行、人工验收、发布是六个独立门槛，前四个过了不等于后两个。
+> 历史流水在 [PROGRESS-ARCHIVE.md](archive/progress/PROGRESS-ARCHIVE.md)，工作区规则见 [AGENTS.md](../AGENTS.md) 与 [开发流程与编程规范](../共享开发/开发流程与经验.md)。
 
 ## 0. 版本快照
 
 | | 版本 | DLL SHA-256 | 状态 |
 | --- | --- | --- | --- |
-| **已安装并确认加载** | `lead-npc-pub-047`（零能力公开版） | `4A852AAD361F5136A41C9801C7323CB98B08D07BDCE9391FEC3C305936EF8149` | 审计 `running=True trust=Updated caps=none`，扫描能力**为空**；真机已验：**八张 NPC 立绘 8/8** + 银狼 4/4 全部注册（`1470x1070 / ppu=694.8 / world=2.116×1.54`）、来客 `10 in pool + 1 showcase-only` 注册成功、进档 slot1/day12 全程只读 |
-| 本轮开发版候选（**未装**，有 `files`） | `lead-npc-traits-045` | `3C2347AA2E4C7D783AFC01539AA28A621E4EABAD62D448131D312AB9CA57872D` | 0 警告 0 错误；扫描只剩 `files`；13 套回归 **5989** 条全过 |
+| **最新瘦身重构版（开发版 / 未装）** | `build\latest`（41 源文件，0 Transpiler） | `12C3B4522B9D93ED316D979840B1C10CFBBF2032AAD80E282B88EE9008D5F452` | 0 警告 0 错误；`appraisal`(142) + `texts`(28) 全部通过；代码从 22,255 行瘦身至 ~12,500 行 |
+| **最新瘦身重构版（零能力公开版 / 未装）** | `build\public`（`-PublicRelease`） | `DA4BC722108E593A708AFC77141344995E3790CC9855BA015638FE8782C21D01` | 0 警告 0 错误；`ModScanner` 校验 `Refused: False`、`Capabilities:` 为空；待装机实测 |
+| **当前游戏目录已装旧版** | `lead-npc-pub-047`（零能力公开版） | `4A852AAD361F5136A41C9801C7323CB98B08D07BDCE9391FEC3C305936EF8149` | 此前实测 `running=True trust=Updated caps=none`，八张 NPC 立绘 8/8 + 银狼 4/4 注册通过 |
 
 宿主 `Assembly-CSharp.dll`：`725CB999D019DFF1FF31BED353C7F9BB8D81A7605A15DE1F80F5A3A6CF7B1D05`
 
@@ -43,10 +42,10 @@
 
 自动化的部分（每次改代码都跑）：
 
-| 门禁 | 命令 | 规模 |
+| 检查项 | 命令 | 规模 |
 | --- | --- | --- |
-| 源码级回归 | `.\工具库\regression\Run-Regression.ps1` | 13 套 / **6019** 条断言 / 约 12 秒 |
-| 候选级 IL 门禁 | `.\工具库\regression\Run-HostProbes.ps1 -Candidate <dll>` | 5 个探针 / **900** 条断言 |
+| 离线真测试 | `.\工具库\regression\Run-Regression.ps1` | 2 套（`appraisal` 142 + `texts` 28）/ **170** 条断言 / 约 1.5 秒 |
+| 零能力编译与扫描 | `.\工具库\build\Build-Mod.ps1 -Mod Arcade -PublicRelease -Scan` | 0 警告 0 错误 + 真实 `ModScanner` 校验 |
 
 ## 2. 待办队列
 
@@ -104,7 +103,7 @@
    
 1. 四张买家半身像（付费生图，需单张授权；`288×211` 对照验收后才接入）。
 2. 盗版盘要不要加「看得见的伪造痕迹」美术（现在正盗共用一张图，是刻意的）。
-3. 正式发布：去外部权限**已实现**（`-PublicRelease`）；代码审查**已按上游 GPT 留下的清单自查完毕**（[docs/代码审查-按GPT清单.md](docs/代码审查-按GPT清单.md)，11 条通过、1 条待办）→ 发布前用 `工具库\build\New-ArcadeReleasePackage.ps1 -RunId <新ID>` 一次产包（公开版构建 + 零能力扫描 + `<Capabilities/>` 清单 + 贴图手册齐全性校验，产出 172 文件与逐项哈希）→ 人验 → 发布。
+3. 正式发布：去外部权限**已实现**（`-PublicRelease`），发布前用 `.\工具库\build\New-ArcadeReleasePackage.ps1` 一次产包（公开版构建 + 零能力扫描 + `<Capabilities/>` 清单 + 贴图手册齐全性校验）→ 人验 → 发布。
    - **manifest 这一步比原先记的更细（045 查证）**：不能把 `<Capabilities>` 整个删掉——[ModLoader.cs](../共享开发/reference/Assembly-CSharp/ModLoader.cs) 1171-1177 明说缺这个元素会直接报 `has no <Capabilities> element (write <Capabilities/> when the mod needs none)`；零能力要写成**自闭合** `<Capabilities/>`。另外 `ModCapability.Undeclared(detected, declared)` 会把「IL 里扫到 files 但 manifest 没声明」标成未声明，**所以同一份 manifest 不能同时伺候公开版和开发版**：公开版配 `<Capabilities/>`，开发版必须保留 `<Capability>files</Capability>`。现在装机那份（`4A852AAD`，零能力）配着带 files 的 manifest 仍能 `running=True caps=none` 正常加载——「声明多于实扫」是允许的，只是显得多要权限，所以不急着改，留到发布批次连同发布包 manifest 一起处理。
 
 ## 3. 证据索引
@@ -130,23 +129,22 @@
 ## 4. 常用命令与目录
 
 ```powershell
-$managed = 'D:\steam\steamapps\common\Probably Stolen\Probably Stolen_Data\Managed'
-
-.\工具库\build\Build-Mod.ps1 -Mod Arcade -ManagedDir $managed -RunId <新鲜id>   # 出候选
-.\工具库\build\Test-ArcadeLoaderScan.ps1 -Candidate <dll> -OutputDir <dir>      # 扫能力
-.\工具库\regression\Run-Regression.ps1                                          # 源码级回归
-.\工具库\regression\Run-HostProbes.ps1 -Candidate <dll>                         # 候选级 IL 门禁
+.\工具库\build\Build-Mod.ps1 -Mod Arcade                       # 编译开发版（build\latest）
+.\工具库\build\Build-Mod.ps1 -Mod Arcade -PublicRelease -Scan  # 编译零能力公开版并扫能力
+.\工具库\build\Build-Mod.ps1 -Mod Arcade -PublicRelease -Install # 编译并一键装机（含 Textures/Books/manifest）
+.\工具库\regression\Run-Regression.ps1                         # 跑真测试（appraisal + texts）
 ```
 
-- 长期工具：`工具库\`（索引 `工具库\README.md`）；经验与踩坑：`共享开发\模组制作经验库\`；临时与证据：`缓存文件夹\`。
-- 规矩：一次性脚本不进工具库；不按日期新建缓存目录；Slot 0 不进不写；启动只走 `steam://rungameid/4348910`（不带参数）。
+- 长期工具：`工具库\`（索引 `工具库\README.md`）；经验库：`共享开发\模组制作经验库\`；版本控制：`Git仓库\`（根目录直接跑 `git` 命令）；临时缓存：`缓存文件夹\`（`save-backup-20261126-0640` 禁止删除）。
+- 底线：Slot 0 主档不进不写；启动走 `steam://rungameid/4348910`（不带参数）。
 
 ## 5. 阶段一句话史
 
-每条展开（原始命令、退出码、当时的判断失误）都在 [PROGRESS-ARCHIVE.md](archive/progress/PROGRESS-ARCHIVE.md)。
+每条展开都在 [PROGRESS-ARCHIVE.md](archive/progress/PROGRESS-ARCHIVE.md)。
 
 | 阶段 | 一句话 |
 | --- | --- |
+| 074 | **建立本地 Git 仓库（`Git仓库\`）并全面清除 GPT 防御性编程垃圾与历史无用数据**：删 80+ 个旧构建批次/探针 DLL/官僚审批文档/假字面量回归；重写 `AGENTS.md` 与编程规范、整理经验库和工具库（`Build-Mod.ps1` 支持覆写和 `-Install`）；瘦身重构维修/情报/供货/交付/标签机/展柜/盗版罚没/市场行情 8 大模块，源码从 58 文件 22,255 行减至 41 文件 ~12,500 行、手写 IL Transpiler 53→0，双版本编译 0 警告 0 错误、公开版零能力扫描与 170 条真测试全绿。下一步：装入 `build\public` 在 Slot 1 做一次快速真机冒烟确认重构后各项功能运行正常。 |
 | 001–007 | 展柜品类与买家逻辑落地，五条生产缝 + 预览缝用 IL 织入并逐条验；鲸鱼退修 003→007。 |
 | 001–006（第二批） | 货源资格、市场三档热度、报纸窗口、逐件实交与刻录。 |
 | 003-R | 日程改成绝对日 + 后置排期（修掉"当天排当天到期"），低迷候选改成候选副本 + 一次性令牌。 |

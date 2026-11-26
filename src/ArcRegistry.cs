@@ -357,26 +357,15 @@ namespace DeepSpaceArcade
                 GameItem mine = ArcRegistry.Build(identifier);
                 if (mine == null) return;
 
-                try { mine.identifier = identifier; }
-                catch { }
-                try { mine.identifierName = TagSystem.StringToDisplayString(identifier); }
-                catch { }
+                mine.identifier = identifier;
+                mine.identifierName = TagSystem.StringToDisplayString(identifier);
+                GeneralHelper.SetItemOwned(mine, isOwned);
+                if (mine.uniqueId == 0 && PlayerStore.HasInstance)
+                    mine.uniqueId = PlayerStore.Instance.GetUniqueID();
+                PermitHelper.OnNewItemCreated(mine);
 
-                // 复刻 DirectoryMaster.Item 的收尾
-                try { GeneralHelper.SetItemOwned(mine, isOwned); } catch { }
-                try
-                {
-                    if (mine.uniqueId == 0 && PlayerStore.Instance != null)
-                        mine.uniqueId = PlayerStore.Instance.GetUniqueID();
-                }
-                catch { }
-                try { PermitHelper.OnNewItemCreated(mine); } catch { }
-
-                // 引擎那个空白占位物品不能留（留着就是内存里的垃圾 + 可能被摆上柜台）
                 if (__result != null && !ReferenceEquals(__result, mine))
-                {
-                    try { __result.Destroy(); } catch { }
-                }
+                    __result.Destroy();
                 __result = mine;
             }
             catch (Exception e)

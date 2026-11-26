@@ -378,16 +378,12 @@ namespace DeepSpaceArcade
 
         private static GameItem FindBlankToUse(GameGridInventory inputGrid)
         {
-            try
+            if (inputGrid == null || inputGrid.childItems == null) return null;
+            for (int i = 0; i < inputGrid.childItems.Count; i++)
             {
-                if (inputGrid == null || inputGrid.childItems == null) return null;
-                for (int i = 0; i < inputGrid.childItems.Count; i++)
-                {
-                    GameItem it = inputGrid.childItems[i];
-                    if (it != null && it.identifier == ArcDiscs.IdBlank) return it;
-                }
+                GameItem it = inputGrid.childItems[i];
+                if (it != null && it.identifier == ArcDiscs.IdBlank) return it;
             }
-            catch { }
             return null;
         }
 
@@ -396,13 +392,9 @@ namespace DeepSpaceArcade
         {
             GameItem blank;
             if (machine == null || !_lockedBlank.TryGetValue(machine, out blank) || blank == null) return;
-            try
-            {
-                int cur = machine.GetTagReadonly("MACHINE_PROGRESS_CURRENT_TAG").GetInt();
-                int total = machine.GetTagReadonly("MACHINE_PROGRESS_TARGET_TAG").GetInt();
-                blank.shortDescription = "正在写入游戏数据 · " + cur + "/" + total;
-            }
-            catch { }
+            int cur = machine.GetTagReadonly("MACHINE_PROGRESS_CURRENT_TAG").GetInt();
+            int total = machine.GetTagReadonly("MACHINE_PROGRESS_TARGET_TAG").GetInt();
+            blank.shortDescription = "正在写入游戏数据 · " + cur + "/" + total;
         }
 
         /// <summary>解锁并交还被锁的空白盘。destroy=true 用于正常出盘，false 用于作业中止保留盘。</summary>

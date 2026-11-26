@@ -47,18 +47,13 @@ namespace DeepSpaceArcade
 
         public void OnDisable()
         {
-            try { ArcLog.Info("OnDisable"); }
-            catch { }
+            ArcLog.Info("OnDisable");
         }
 
         public void HotReloadPrepare()
         {
-            try
-            {
-                ArcPortrait.Invalidate();
-                ArcLog.Info("HotReloadPrepare");
-            }
-            catch { }
+            ArcPortrait.Invalidate();
+            ArcLog.Info("HotReloadPrepare");
         }
 
         public void HotReloadActivate()

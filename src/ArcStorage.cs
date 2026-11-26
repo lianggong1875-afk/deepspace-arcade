@@ -92,40 +92,18 @@ namespace DeepSpaceArcade
             // 挂上之后 ContainerHelper.IsNestingAllowed 才会允许把可收纳包裹塞进来。
             ArcTypes.Set(item, ArcTypes.Storage);
 
-            try
+            inv.mayInventoryAddItemFunc = (GameItem it, GameInventory _) =>
             {
-                // 只收「光盘」和「能塞进盒子里的小件私货」。
-                // 这里刻意不用 ContainerHelper.AllowOnlyTaggedItemsOr：
-                //   那个只会判标签，而"这枚违禁芯片算不算小件"要看真实占格与品类，
-                //   而且玩家不该为了藏一件东西先去别的界面给它打标签。
-                // 自定义判定的好处是**塞进去的那一刻自动识别**（见 ArcDisguise.CanSmuggle）。
-                inv.mayInventoryAddItemFunc = (GameItem it, GameInventory _) =>
-                {
-                    try
-                    {
-                        if (it == null) return false;
-                        if (!GeneralHelper.IsItemOwned(it)) return false;
-                        if (ArcDiscs.IsDisc(it)) return true;
-                        return ArcDisguise.CanSmuggle(it);
-                    }
-                    catch { return false; }
-                };
-            }
-            catch (Exception e) { ArcLog.Error("case container filter failed", e); }
-
-            try { ContainerHelper.InitContainerItemTagOnly(inv, item); }
-            catch (Exception e) { ArcLog.Error("case container init failed", e); }
-
-            try { ArcDisguise.AttachToBox(item); }
-            catch (Exception e) { ArcLog.Error("disguise attach failed", e); }
+                if (it == null || !GeneralHelper.IsItemOwned(it)) return false;
+                return ArcDiscs.IsDisc(it) || ArcDisguise.CanSmuggle(it);
+            };
+            ContainerHelper.InitContainerItemTagOnly(inv, item);
+            ArcDisguise.AttachToBox(item);
 
             return item;
         }
 
-        internal static bool IsCase(GameItem item)
-        {
-            try { return item != null && item.IsTag(TagCase); } catch { return false; }
-        }
+        internal static bool IsCase(GameItem item) => item != null && item.IsTag(TagCase);
     }
 
     /// <summary>
