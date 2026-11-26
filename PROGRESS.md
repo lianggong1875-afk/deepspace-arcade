@@ -81,6 +81,7 @@
 | 序号 | 日期 | 版本 | 物品 ID | 可见性 | 服务端校验 |
 | --- | --- | --- | --- | --- | --- |
 | r1 | 2026-11-26 | 0.2.0 | [`3846263529`](https://steamcommunity.com/sharedfiles/filedetails/?id=3846263529) | 公开 | `fileSize=5911154`（与本地包 5.6 MB 一致）、`banned=False`、封面已上传、描述 633 字 |
+| r2 | 2026-11-27 | 0.2.1 | [`3846263529`](https://steamcommunity.com/sharedfiles/filedetails/?id=3846263529) | 公开 | `fileSize=5911666`、`banned=False`；更新说明改成公告口吻后单独重传过一次 note（不动内容与描述） |
 
 - 上传账号：凉宫千夏（`76561198227891812`），经本机已登录 Steam 会话调用 `SteamUGC`，未使用任何密码或 API key。
 - 未完成的服务端下载比对：`DownloadItem` 会改写玩家订阅状态，需单独授权，故未执行；目前以 `fileSize` + 本地 `package-sha256.txt` 为准。
