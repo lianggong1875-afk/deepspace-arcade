@@ -2,194 +2,341 @@ using System;
 using System.Collections.Generic;
 using HarmonyLib;
 using UnityEngine;
+using UnityEngine.UI;
 
 namespace DeepSpaceArcade
 {
     /// <summary>
-    /// 刻录机自带动画：烧录期间 8 帧循环，烧完回静态图。
-    ///
-    /// 思路：不去轮询全场景的机器（开销大且不可靠），而是
-    ///   · patch StartProgressTypeMachine  把开机的刻录机记下来
-    ///   · patch FinishProgressTypeMachine 移出并复位贴图
-    ///   · patch StoreUIManager.Update     按 0.12s 一帧推进
-    /// 每次只处理"正在烧的那几台"，代价可以忽略。
-    ///
-    /// 换帧必须走 GameItem.SetSpriteQuick（原版黑灯/电流转换器也是这么写的）：
-    /// 它内部会调 ValidatePartialSprite 立刻改 Image.sprite。
-    /// 之前用的 SetSprite 只改 spritePath + 置 spriteChanged，真正的换图要等
-    /// 另一路 Validate —— 那个 Tick 不调它，结果就是八帧永远停在某一帧上。
+    /// 刻录机运行动画（对标 Vanilla Machine Animations 架构）：
+    ///   · 美术资源：单张 8 列网格雪碧图 <c>Textures/Items/arc_burner_running__frames.png</c>（384×48，8 帧 48×48）；
+    ///   · 追踪方式：Postfix 挂 <c>GameItemElement.ValidateSelectLocked</c>，只追踪真实渲染的刻录机元素，不扫全店；
+    ///   · 零存档污染：仅操作实体/拖拽 <c>Image.sprite</c> 并暂存 <c>alphaHitTestMinimumThreshold</c>，绝不修改 <c>GameItem.spritePath</c>；
+    ///   · 运行条件（150ms 节流 + 插拔槽位即时失效）：
+    ///       1) 无坏机/故障标签（<c>BROKEN_MACHINE_TAG</c> / <c>ARC_BURN_FAULT</c>）；
+    ///       2) 供电充足（<c>MachineHelper.CanPower</c>，电池存在且电量 ≥ 单晚功耗）—— 拿走电池立刻停，装回立刻恢复；
+    ///       3) 正在过夜刻录（<c>STATE_WORKING</c>）或白天已配齐电池+芯片+空白盘准备刻录（<c>STATE_READY</c> 可开工）。
     /// </summary>
     internal static class ArcBurnerAnim
     {
-        internal const int FrameCount = 8;
-        internal const float FrameSeconds = 0.12f;
+        private const string SheetKey = "arc_burner_running__frames";
+        private const int Columns = 8;
+        private const int FrameWidth = 48;
+        private const int FrameHeight = 48;
+        private const int StateCheckIntervalMs = 150;
 
-        private static readonly List<GameItem> _running = new List<GameItem>();
-        private static readonly Dictionary<GameItem, int> _frameOf = new Dictionary<GameItem, int>();
-        private static float _nextTick;
-        private static float _nextScan;
-        /// <summary>状态轮询间隔。参考 Vanilla Machine Animations 的 StateCheckIntervalMs（它用 150ms）。</summary>
-        private const float ScanSeconds = 0.5f;
+        private static readonly int[] FrameDelaysMs = { 120, 120, 120, 120, 120, 120, 120, 120 };
+        private static readonly int[] FrameEnds;
+        private static readonly int TotalDurationMs;
 
-        /// <summary>
-        /// 按 <c>MACHINE_STATE_TAG</c> 轮询，补齐"事件没来"的情形。
-        ///
-        /// 为什么必须有这一层：<c>_running</c> 只在 <c>StartProgressTypeMachine</c> 的后置里登记，
-        /// 而那是**开机那一次**的事件。读档后机器已经在 <c>STATE_WORKING</c>（跨夜慢慢烧），
-        /// 事件早已发生过，于是它永远进不了 <c>_running</c>，八帧一动不动 ——
-        /// 这正是玩家看到的"放进料以后动画失效"。Vanilla Machine Animations 也是靠
-        /// <c>GetMachineState(item) == "STATE_WORKING"</c> 轮询而不是事件来判定的。
-        /// 反过来也补：登记过但状态已经离开 WORKING 的，出列并复位成静态外观。
-        /// </summary>
+        static ArcBurnerAnim()
+        {
+            FrameEnds = new int[FrameDelaysMs.Length];
+            int acc = 0;
+            for (int i = 0; i < FrameDelaysMs.Length; i++)
+            {
+                acc += FrameDelaysMs[i];
+                FrameEnds[i] = acc;
+            }
+            TotalDurationMs = acc;
+        }
+
+        private sealed class DisplaySlot
+        {
+            private Image _image;
+            private Sprite _originalSprite;
+            private Sprite _lastFrame;
+            private float _originalHitThreshold;
+            private bool _showing;
+
+            internal void Show(Image target, Sprite frame)
+            {
+                if (target == null || frame == null) { Restore(null); return; }
+                if (_image != target)
+                {
+                    Release();
+                    _image = target;
+                }
+                if (!_showing || _image.sprite != _lastFrame)
+                    _originalSprite = _image.sprite;
+                if (!_showing)
+                {
+                    _originalHitThreshold = _image.alphaHitTestMinimumThreshold;
+                    _showing = true;
+                }
+                _image.alphaHitTestMinimumThreshold = 0f;
+                if (_image.sprite != frame) _image.sprite = frame;
+                _lastFrame = frame;
+            }
+
+            internal void Restore(Sprite currentNative)
+            {
+                if (!_showing) return;
+                if (_image != null)
+                {
+                    if (_image.sprite == _lastFrame)
+                    {
+                        Sprite back = currentNative != null ? currentNative : _originalSprite;
+                        if (_image.sprite != back) _image.sprite = back;
+                    }
+                    if (_image.alphaHitTestMinimumThreshold == 0f)
+                        _image.alphaHitTestMinimumThreshold = _originalHitThreshold;
+                }
+                _showing = false;
+                _lastFrame = null;
+            }
+
+            internal void Release()
+            {
+                Restore(null);
+                _image = null;
+                _originalSprite = null;
+                _lastFrame = null;
+            }
+        }
+
+        private sealed class BurnerView
+        {
+            internal string SpriteName;
+            internal Sprite Vanilla;
+            internal Sprite PreviousVanilla;
+            internal Sprite[] Frames;
+            internal Vector2 Pivot;
+            internal float PixelsPerUnit;
+            internal readonly DisplaySlot RealDisplay = new DisplaySlot();
+            internal readonly DisplaySlot DragDisplay = new DisplaySlot();
+            internal long AnimationStartedMs = -1L;
+            internal long NextStateCheckMs;
+            internal bool Active;
+        }
+
+        private static readonly Dictionary<GameItemElement, BurnerView> Views = new Dictionary<GameItemElement, BurnerView>();
+        private static readonly List<GameItemElement> RemovedViews = new List<GameItemElement>();
+        private static readonly Dictionary<(Vector2 Pivot, float Ppu), Sprite[]> ClipCache = new Dictionary<(Vector2, float), Sprite[]>();
+        private static readonly HashSet<Sprite> OwnedFrames = new HashSet<Sprite>();
+
+        private static long NowMs => (long)(Time.unscaledTimeAsDouble * 1000.0);
+
         internal static void Clear()
         {
-            _running.Clear();
-            _frameOf.Clear();
-            _nextTick = 0f;
-            _nextScan = 0f;
+            foreach (KeyValuePair<GameItemElement, BurnerView> kv in Views)
+            {
+                kv.Value.RealDisplay.Release();
+                kv.Value.DragDisplay.Release();
+            }
+            Views.Clear();
+            RemovedViews.Clear();
+
+            foreach (Sprite s in OwnedFrames)
+            {
+                if (s != null) UnityEngine.Object.Destroy(s);
+            }
+            OwnedFrames.Clear();
+            ClipCache.Clear();
         }
 
-        private static void ScanWorking()
+        internal static void TrackExisting()
         {
-            if (Time.time < _nextScan) return;
-            _nextScan = Time.time + ScanSeconds;
-
             PlayerStore store = ArcHost.Store;
             List<GameItem> all = store == null ? null : store.FindAllItem();
-            if (all != null)
+            if (all == null) return;
+            for (int i = 0; i < all.Count; i++)
             {
-                for (int i = 0; i < all.Count; i++)
-                {
-                    GameItem m = all[i];
-                    if (m == null || !ArcMachines.IsBurner(m)) continue;
-                    if (_running.Contains(m)) continue;
-                    string st = MachineProgressHelper.GetMachineState(m);
-                    if (st == "STATE_WORKING") NoteStarted(m);
-                }
-            }
-
-            for (int i = _running.Count - 1; i >= 0; i--)
-            {
-                GameItem m = _running[i];
-                if (m == null || ArcHost.IsDestroyedUnity(m)) { _running.RemoveAt(i); continue; }
-                string st = MachineProgressHelper.GetMachineState(m);
-                if (st != "STATE_WORKING") NoteFinished(m);
+                GameItemElement elem = all[i] as GameItemElement;
+                if (elem != null) Track(elem);
             }
         }
 
-        internal static void NoteStarted(GameItem machine)
+        internal static void Track(GameItemElement item)
         {
-            if (!ArcMachines.IsBurner(machine)) return;
-            if (_running.Contains(machine)) return;
-            _running.Add(machine);
-            _frameOf[machine] = 0;
-            // 第一帧用 SetSpriteAndShapeFromMod：它同时把 useSpriteFromMod 置真并按帧尺寸重建形状，
-            // 读档后继续烧的机器也能在这一步把状态补齐（八帧尺寸一致，后续只换图即可）。
-            // 紧接着一次 SetSpriteQuick 把 Image 立刻刷过去 —— SetSpriteAndShapeFromMod
-            // 只置 spriteChanged，真正换图要等另一路 Validate。
-            try
+            if (item == null || item.state == null || item.IsDestroyed()) return;
+            if (!ArcMachines.IsBurner(item) || GeneralHelper.IsDisplayOnly(item) || SpriteAnimationHelper.IsSpriteAnimated(item))
+                return;
+
+            // 兼容旧版存档：早期代码曾把 spritePath 改成 burner_run_*，这里一次性修复回静态底图
+            if (item.spritePath != ArcMachines.SpriteBurner && item.spritePath != null
+                && item.spritePath.StartsWith("burner_run_", StringComparison.Ordinal))
             {
-                ArcAssets.SetSpriteShape(machine, "burner_run_0");
-                machine.SetSpriteQuick(ArcadeMod.ModId, "burner_run_0");
+                ArcAssets.SetSpriteShape(item, ArcMachines.SpriteBurner);
+                item.SetSpriteQuick(ArcadeMod.ModId, ArcMachines.SpriteBurner);
             }
-            catch (Exception e) { ArcLog.Warn("burner first frame failed: " + e.Message); }
-            ArcLog.Info("burner animation started");
+
+            if (!Views.ContainsKey(item))
+                Views.Add(item, new BurnerView());
         }
 
-        internal static void NoteFinished(GameItem machine)
+        internal static void Invalidate(GameItem machine)
         {
-            if (machine == null) return;
-            if (_running.Remove(machine)) ArcLog.Info("burner animation finished");
-            _frameOf.Remove(machine);
-            try
-            {
-                // 烧完回到静态外观。顺带把 spritePath 从 burner_run_* 改回来，
-                // 免得存档里记下的是一张工作帧、读档后却没人继续播。
-                if (ArcMachines.IsBurner(machine))
-                {
-                    ArcAssets.SetSpriteShape(machine, ArcMachines.SpriteBurner);
-                    machine.SetSpriteQuick(ArcadeMod.ModId, ArcMachines.SpriteBurner);
-                }
-            }
-            catch (Exception e) { ArcLog.Error("burner reset sprite failed", e); }
-        }
-
-        private static void ShowFrame(GameItem machine, int frame)
-        {
-            try { machine.SetSpriteQuick(ArcadeMod.ModId, "burner_run_" + frame); }
-            catch (Exception e) { ArcLog.Error("burner frame swap failed", e); }
+            GameItemElement elem = machine as GameItemElement;
+            if (elem == null) return;
+            BurnerView view;
+            if (Views.TryGetValue(elem, out view))
+                view.NextStateCheckMs = 0L;
         }
 
         internal static void Tick()
         {
-            // 先轮询状态（自带节流），把读档后已在 WORKING 的机器补进来，
-            // 再把已经离开 WORKING 的踢出去。这一步不能因为 _running 为空就跳过。
-            try { ScanWorking(); }
-            catch (Exception e) { ArcLog.Error("burner scan failed", e); }
+            if (Views.Count == 0) return;
 
-            if (_running.Count == 0) return;
-            if (Time.time < _nextTick) return;
-            _nextTick = Time.time + FrameSeconds;
-
-            for (int i = _running.Count - 1; i >= 0; i--)
+            long now = NowMs;
+            foreach (KeyValuePair<GameItemElement, BurnerView> kv in Views)
             {
-                GameItem machine = _running[i];
-                if (machine == null) { _running.RemoveAt(i); continue; }
+                GameItemElement item = kv.Key;
+                BurnerView view = kv.Value;
+                if (item == null || item.IsDestroyed() || ArcHost.IsDestroyedUnity(item))
+                {
+                    view.RealDisplay.Release();
+                    view.DragDisplay.Release();
+                    RemovedViews.Add(item);
+                    continue;
+                }
+                UpdateItem(item, view, now);
+            }
 
-                int frame;
-                _frameOf.TryGetValue(machine, out frame);
-                frame = (frame + 1) % FrameCount;
-                _frameOf[machine] = frame;
-                ShowFrame(machine, frame);
+            if (RemovedViews.Count > 0)
+            {
+                for (int i = 0; i < RemovedViews.Count; i++) Views.Remove(RemovedViews[i]);
+                RemovedViews.Clear();
             }
         }
-    }
 
-    // 注意：StartProgressTypeMachine 有两个重载（带 sourceItem / 带 targetAmount），
-    // 不显式指定参数类型会抛 AmbiguousMatchException，整个模组 Init 都会失败。
-    [HarmonyPatch(typeof(MachineProgressHelper), "StartProgressTypeMachine",
-        new Type[] { typeof(GameItem), typeof(GameItem) })]
-    internal static class ArcBurnerStartPatch
-    {
-        private static void Postfix(GameItem machine)
+        private static void UpdateItem(GameItemElement item, BurnerView view, long now)
         {
-            try { ArcBurnerAnim.NoteStarted(machine); }
-            catch (Exception e) { ArcLog.Error("burner start patch failed", e); }
+            if (!ArcMachines.IsBurner(item) || item.state == null || GeneralHelper.IsDisplayOnly(item) || SpriteAnimationHelper.IsSpriteAnimated(item))
+            {
+                view.RealDisplay.Restore(view.Vanilla);
+                view.DragDisplay.Restore(view.Vanilla);
+                view.AnimationStartedMs = -1L;
+                view.Active = false;
+                return;
+            }
+
+            Image real = item.background != null ? item.background.image : null;
+            Image drag = item.fakeBackground != null ? item.fakeBackground.image : null;
+
+            if (view.SpriteName != item.spritePath || view.Vanilla == null)
+            {
+                view.PreviousVanilla = view.Vanilla;
+                view.Vanilla = item.ResolveSpriteByName(item.spritePath);
+                view.SpriteName = item.spritePath;
+                view.Frames = GetOrCreateFrames(view.Vanilla, out view.Pivot, out view.PixelsPerUnit);
+                view.NextStateCheckMs = 0L;
+            }
+
+            bool active = view.Frames != null && ReadActive(item, view, now);
+            bool foreign = HasForeignSprite(real, view) || HasForeignSprite(drag, view);
+
+            if (!active || foreign)
+            {
+                view.RealDisplay.Restore(view.Vanilla);
+                view.DragDisplay.Restore(view.Vanilla);
+                view.AnimationStartedMs = -1L;
+                return;
+            }
+
+            if (view.AnimationStartedMs < 0L) view.AnimationStartedMs = now;
+            Sprite frame = FrameAt(view.Frames, now - view.AnimationStartedMs);
+            view.RealDisplay.Show(real, frame);
+            view.DragDisplay.Show(drag, frame);
+        }
+
+        private static bool ReadActive(GameItemElement item, BurnerView view, long now)
+        {
+            if (now < view.NextStateCheckMs) return view.Active;
+            view.NextStateCheckMs = now + StateCheckIntervalMs;
+            view.Active = ShouldAnimate(item);
+            return view.Active;
+        }
+
+        private static bool ShouldAnimate(GameItem machine)
+        {
+            if (machine == null || !ArcMachines.IsBurner(machine)) return false;
+            if (machine.IsTag("BROKEN_MACHINE_TAG") || machine.IsTag(ArcRepair.TagFault)) return false;
+            // 只要供电充足且无故障即播放运行动画：放入电池立即启动，拿走电池立即停止。
+            return MachineHelper.CanPower(machine);
+        }
+
+        private static Sprite[] GetOrCreateFrames(Sprite vanilla, out Vector2 pivot, out float ppu)
+        {
+            pivot = new Vector2(0.5f, 0.5f);
+            ppu = 100f;
+            if (vanilla == null) return null;
+
+            Rect vr = vanilla.rect;
+            if ((int)vr.width != FrameWidth || (int)vr.height != FrameHeight) return null;
+
+            pivot = new Vector2(vanilla.pivot.x / FrameWidth, vanilla.pivot.y / FrameHeight);
+            ppu = vanilla.pixelsPerUnit;
+            (Vector2, float) key = (pivot, ppu);
+            Sprite[] cached;
+            if (ClipCache.TryGetValue(key, out cached)) return cached;
+
+            Texture2D sheet = GetSheetTexture();
+            if (sheet == null) return null;
+
+            int rows = (FrameDelaysMs.Length + Columns - 1) / Columns;
+            if (sheet.width != FrameWidth * Columns || sheet.height < FrameHeight * rows) return null;
+
+            Sprite[] frames = new Sprite[FrameDelaysMs.Length];
+            for (int i = 0; i < FrameDelaysMs.Length; i++)
+            {
+                int col = i % Columns;
+                int row = i / Columns;
+                int x = col * FrameWidth;
+                int y = sheet.height - (row + 1) * FrameHeight;
+                Sprite s = Sprite.Create(sheet, new Rect(x, y, FrameWidth, FrameHeight), pivot, ppu, 0u, SpriteMeshType.FullRect);
+                frames[i] = s;
+                OwnedFrames.Add(s);
+            }
+            ClipCache[key] = frames;
+            return frames;
+        }
+
+        private static Texture2D GetSheetTexture()
+        {
+            LoadedMod mod = ArcAssets.Own();
+            Sprite sheetSprite;
+            if (mod == null || mod.Sprites == null || !mod.Sprites.TryGetValue(SheetKey, out sheetSprite) || sheetSprite == null)
+                return null;
+            Texture2D tex = sheetSprite.texture;
+            if (tex != null && tex.filterMode != FilterMode.Point) tex.filterMode = FilterMode.Point;
+            return tex;
+        }
+
+        private static Sprite FrameAt(Sprite[] frames, long elapsedMs)
+        {
+            int t = (int)(Math.Max(0L, elapsedMs) % TotalDurationMs);
+            int idx = Array.BinarySearch(FrameEnds, t + 1);
+            if (idx < 0) idx = ~idx;
+            if (idx >= frames.Length) idx = frames.Length - 1;
+            return frames[idx];
+        }
+
+        private static bool HasForeignSprite(Image image, BurnerView view)
+        {
+            if (image == null || image.sprite == null) return false;
+            if (image.sprite == view.Vanilla || image.sprite == view.PreviousVanilla) return false;
+            return !OwnedFrames.Contains(image.sprite);
         }
     }
 
-    [HarmonyPatch(typeof(MachineProgressHelper), "StartProgressTypeMachine",
-        new Type[] { typeof(GameItem), typeof(int) })]
-    internal static class ArcBurnerStartAmountPatch
+    [HarmonyPatch(typeof(GameItemElement), "ValidateSelectLocked", new Type[] { typeof(bool) })]
+    internal static class ArcBurnerTrackPatch
     {
-        private static void Postfix(GameItem machine)
+        private static void Postfix(GameItemElement __instance)
         {
-            try { ArcBurnerAnim.NoteStarted(machine); }
-            catch (Exception e) { ArcLog.Error("burner start(amount) patch failed", e); }
+            try { ArcBurnerAnim.Track(__instance); }
+            catch (Exception e) { ArcLog.Error("burner track patch failed", e); }
         }
     }
 
-    [HarmonyPatch(typeof(MachineProgressHelper), "FinishProgressTypeMachine")]
-    internal static class ArcBurnerFinishPatch
-    {
-        private static void Postfix(GameItem machine)
-        {
-            try { ArcBurnerAnim.NoteFinished(machine); }
-            catch (Exception e) { ArcLog.Error("burner finish patch failed", e); }
-        }
-    }
-
-    [HarmonyPatch(typeof(StoreUIManager), "Update")]
+    [HarmonyPatch(typeof(StoreUIManager), "Update", new Type[0])]
     internal static class ArcTickPatch
     {
         private static void Postfix()
         {
             try { ArcBurnerAnim.Tick(); }
             catch (Exception e) { ArcLog.Error("arcade tick failed", e); }
-            // 日程不在这里推：它只由真实存档读入与宿主 StoreEventManager.OnDayStart 触发，
-            // 没有每帧/每秒轮询兜底（那会把读档顺序与真实日推进混成一个）。
-            // 热重载后引擎可能重建物品目录，导致我们的工厂静默消失（柜台上一排问号）。
-            // 这里每 2 秒自查一次，缺了就补注册。
+            // 热重载后引擎可能重建物品目录，每 2 秒自查一次。
             try { ArcRegistry.KeepAlive(); }
             catch (Exception e) { ArcLog.Error("arcade registry tick failed", e); }
         }

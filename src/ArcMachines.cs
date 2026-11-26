@@ -17,7 +17,7 @@ namespace DeepSpaceArcade
     ///   往刻录机里放「刻录源芯片 + 1 张空白盘」→ 等进度 → 得到该游戏的盗版盘。
     ///   往 3D 打印机里放「空白盘打印芯片 + 2 个塑料」→ 得到空白盘。
     ///
-    /// 自带动画：烧录期间按 8 帧循环切贴图（burner_run_0..7），烧完回静态图。
+    /// 自带动画：8 列网格雪碧图（arc_burner_running__frames），由 UI 层零污染叠加驱动。
     /// 不依赖「原版机器运行动画」那个模组。
     /// </summary>
     internal static class ArcMachines
@@ -176,6 +176,15 @@ namespace DeepSpaceArcade
             try { chipSlot.SetBackgroundFadeSprite("Items/items_tool", "printer_chip_pistol"); }
             catch (Exception e) { ArcLog.Warn("chip fade sprite: " + e.Message); }
 
+            Action<GameItem, GameInventory, SlotMarker> refreshAnim = (GameItem _, GameInventory __, SlotMarker ___) =>
+            {
+                ArcBurnerAnim.Invalidate(item);
+            };
+            powerSlot.onSlotAddItemFunc = (Action<GameItem, GameInventory, SlotMarker>)Delegate.Combine(powerSlot.onSlotAddItemFunc, refreshAnim);
+            powerSlot.onSlotRemoveItemFunc = (Action<GameItem, GameInventory, SlotMarker>)Delegate.Combine(powerSlot.onSlotRemoveItemFunc, refreshAnim);
+            inputGrid.onSlotAddItemFunc = (Action<GameItem, GameInventory, SlotMarker>)Delegate.Combine(inputGrid.onSlotAddItemFunc, refreshAnim);
+            inputGrid.onSlotRemoveItemFunc = (Action<GameItem, GameInventory, SlotMarker>)Delegate.Combine(inputGrid.onSlotRemoveItemFunc, refreshAnim);
+
             // 模组槽联动：装卸模组实时重算速度、耗电与成盘水准
             moduleGrid.onSlotAddItemEndFunc = (GameItem addedItem, GameInventory parentInventory, SlotMarker slot) =>
             {
@@ -206,18 +215,20 @@ namespace DeepSpaceArcade
                 catch (Exception e) { ArcLog.Warn("burner module remove: " + e.Message); }
             };
 
-            // 芯片插拔音效
+            // 芯片插拔音效 + 动画状态即时刷新
             chipSlot.onSlotAddItemFunc = (Action<GameItem, GameInventory, SlotMarker>)Delegate.Combine(
                 chipSlot.onSlotAddItemFunc,
                 (Action<GameItem, GameInventory, SlotMarker>)((GameItem a, GameInventory p, SlotMarker s) =>
                 {
                     if (AudioManager.Instance != null) AudioManager.Instance.Play3("module_insert");
+                    ArcBurnerAnim.Invalidate(item);
                 }));
             chipSlot.onSlotRemoveItemFunc = (Action<GameItem, GameInventory, SlotMarker>)Delegate.Combine(
                 chipSlot.onSlotRemoveItemFunc,
                 (Action<GameItem, GameInventory, SlotMarker>)((GameItem r, GameInventory p, SlotMarker s) =>
                 {
                     if (AudioManager.Instance != null) AudioManager.Instance.Play3("module_remove");
+                    ArcBurnerAnim.Invalidate(item);
                 }));
 
             // 机器本体：耗电 + 进度型加工 + 质量倍率（三属性：质量/性能/效率由模组决定）

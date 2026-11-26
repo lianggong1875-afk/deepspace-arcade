@@ -7,9 +7,8 @@
 
 | | 版本 | DLL SHA-256 | 状态 |
 | --- | --- | --- | --- |
-| **最新瘦身重构版（开发版 / 未装）** | `build\latest`（41 源文件，0 Transpiler） | `12C3B4522B9D93ED316D979840B1C10CFBBF2032AAD80E282B88EE9008D5F452` | 0 警告 0 错误；`appraisal`(142) + `texts`(28) 全部通过；代码从 22,255 行瘦身至 ~12,500 行 |
-| **最新瘦身重构版（零能力公开版 / 未装）** | `build\public`（`-PublicRelease`） | `DA4BC722108E593A708AFC77141344995E3790CC9855BA015638FE8782C21D01` | 0 警告 0 错误；`ModScanner` 校验 `Refused: False`、`Capabilities:` 为空；待装机实测 |
-| **当前游戏目录已装旧版** | `lead-npc-pub-047`（零能力公开版） | `4A852AAD361F5136A41C9801C7323CB98B08D07BDCE9391FEC3C305936EF8149` | 此前实测 `running=True trust=Updated caps=none`，八张 NPC 立绘 8/8 + 银狼 4/4 注册通过 |
+| **最新开发版（`build\latest`）** | `build\latest`（44 源文件，0 Transpiler） | `EC86DC605F41D15E20599F0DC9B25C9CDB6247BF785A9299C4AB5466547BEB39` | 0 警告 0 错误；`appraisal`(142) + `texts`(28) 全部通过；已对标 VMA 重构刻录机 8 列雪碧图动画 |
+| **最新零能力公开版（已装机）** | `build\public`（`-PublicRelease`，已同步至游戏 `Mods\DeepSpaceArcade`） | `41B6FA489C1386AB336E8D5DEE25C32099D94CB74180A53E1DA728D4048909D3` | 0 警告 0 错误；`ModScanner` 校验 `Refused: False`、空能力；Slot 1 真机 `running=True trust=Updated caps=none`，`patchCount=55` |
 
 宿主 `Assembly-CSharp.dll`：`725CB999D019DFF1FF31BED353C7F9BB8D81A7605A15DE1F80F5A3A6CF7B1D05`
 
@@ -144,6 +143,7 @@
 
 | 阶段 | 一句话 |
 | --- | --- |
+| 075 | **对齐 Vanilla Machine Animations 重构刻录机动画，修复市场补丁并完成 Slot 1 真机闭环验证**：①修复 `ArcMarketEventFeaturePatch` 目标方法错误（`StoreEventManager.AddEventFeatureToItem` 不存在 → 改为 `ItemFeature.CreateAndAddFeatureFromEvent` + 补 `NegociationData.IsNegociationDataAffectItem`）；②反编译蒸馏工坊模组 `Vanilla Machine Animations`（`3839773708`），把散帧 `burner_run_0..7.png` 合并为标准 8 列雪碧图 `arc_burner_running__frames.png`（384×48），重构 `ArcBurnerAnim` 走 `ValidateSelectLocked` 追踪 + 零存档污染 `Image.sprite` 替换 + `alphaHitTestMinimumThreshold` 保护 + `MachineHelper.CanPower` 供电判断，彻底修好「放电池动画不生效 / 拔电池动画不停」；③真机实测验证“三台机器三种价格”为原版 `GetCurrentValue(withChild: true)` 正常叠加内部子物品价值（空机本体全为 780：+满电电池102=882，+芯片220=1102，+空白盘12=1114）；④沉淀工具 `工具库/img/pack-spritesheet.py`、模板 `工具库/templates/mod-patterns/SpriteSheetMachineAnim.cs`、经验库 `15-机器运行动画与雪碧图规范.md` 与 `07-踩坑台账.md` 新条目，并同步汇总至 `probably-stolen-moddev` 技能与 DSH 全局技能目录；⑤零能力公开版在 Slot 1 真机确认 `running=True trust=Updated caps=none`（`patchCount=55`），插拔电池动画秒级启停、来客/伪装/对峙/标签面板/收纳盒冒烟全通过。 |
 | 074 | **建立本地 Git 仓库（`Git仓库\`）并全面清除 GPT 防御性编程垃圾与历史无用数据**：删 80+ 个旧构建批次/探针 DLL/官僚审批文档/假字面量回归；重写 `AGENTS.md` 与编程规范、整理经验库和工具库（`Build-Mod.ps1` 支持覆写和 `-Install`）；瘦身重构维修/情报/供货/交付/标签机/展柜/盗版罚没/市场行情 8 大模块，源码从 58 文件 22,255 行减至 41 文件 ~12,500 行、手写 IL Transpiler 53→0，双版本编译 0 警告 0 错误、公开版零能力扫描与 170 条真测试全绿。下一步：装入 `build\public` 在 Slot 1 做一次快速真机冒烟确认重构后各项功能运行正常。 |
 | 001–007 | 展柜品类与买家逻辑落地，五条生产缝 + 预览缝用 IL 织入并逐条验；鲸鱼退修 003→007。 |
 | 001–006（第二批） | 货源资格、市场三档热度、报纸窗口、逐件实交与刻录。 |

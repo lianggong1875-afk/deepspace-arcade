@@ -549,7 +549,18 @@ namespace DeepSpaceArcade
         }
     }
 
-    [HarmonyPatch(typeof(StoreEventManager), "AddEventFeatureToItem")]
+    [HarmonyPatch(typeof(NegociationData), "IsNegociationDataAffectItem", new Type[] { typeof(GameItem) })]
+    internal static class ArcMarketNegociationMatchPatch
+    {
+        private static void Postfix(NegociationData __instance, GameItem gameItem, ref bool __result)
+        {
+            if (__result || __instance == null || gameItem == null) return;
+            if (!ArcMarket.IsArcSelector(__instance.itemType)) return;
+            __result = ArcMarket.MatchSelector(__instance.itemType, gameItem);
+        }
+    }
+
+    [HarmonyPatch(typeof(ItemFeature), "CreateAndAddFeatureFromEvent", new Type[] { typeof(GameItem), typeof(StoreEvent) })]
     internal static class ArcMarketEventFeaturePatch
     {
         private static void Postfix(GameItem gameItem, StoreEvent storeEvent)

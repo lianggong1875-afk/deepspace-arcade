@@ -89,6 +89,7 @@ namespace DeepSpaceArcade
                 EnsureRegistered();
                 // 引擎侧的物品目录可能在我们注册之后又被重建过 —— 立刻自查一次。
                 ArcRegistry.ForceNow("hot reload");
+                ArcBurnerAnim.TrackExisting();
                 ArcLog.Info("HotReloadActivate");
             }
             catch (Exception e) { ArcLog.Error("HotReloadActivate failed", e); }
@@ -156,6 +157,8 @@ namespace DeepSpaceArcade
                 ArcNpcPortraits.Register();
                 // 物品目录同理：读档会重建目录实例，工厂没补回去就会全变成空白占位物品
                 ArcRegistry.ForceNow("game loaded");
+                ArcBurnerAnim.Clear();
+                ArcBurnerAnim.TrackExisting();
             }
             catch (Exception e) { ArcLog.Error("OnGameLoaded re-register failed", e); }
         }
