@@ -35,7 +35,7 @@
 | 12 | 收纳盒规格（6×6） | ✅ | ✅ | ✅ | — | ✅ 像素尺寸与原版 `backpack_small` 一致（112×133），只收光盘拒收硬件 | 已通过 |
 | 13 | 翻新整备 | ✅ | ✅ | ✅ | ✅ appraisal | ✅ `arc_refurb_kit` 将翻新显卡转为全新；`arc_disc_polish` 抛光盗版盘后仍保持 `counterfeitStamp`；拒绝全新硬件与空白盘 | 已通过 |
 | 14 | 银狼周货／对话／立绘 | ✅ | ✅ | ✅ | ✅ texts | ✅ 公开版零能力下 4/4 重建注册（ppu=706.49）、进档自动挂接表情差分 `arc_silverwolf_intro` | 已通过 |
-| 15 | 正式发布门禁 | 🔶 | ✅ | — | — | ✅ 零能力编译与 `ModScanner` 全通过 | 待出发布包 + 人验授权 |
+| 15 | 正式发布门禁 | 🔶 | ✅ | — | — | ✅ 零能力编译与 `ModScanner` 全通过；工坊物品 `3846263529` 已公开上线 | 已发布 |
 | 16 | 护肝修改器图标问号 | — | — | — | — | — | **已判「不管」**，对方只查 `Resources` |
 
 ## 2. 当前待办
@@ -45,7 +45,8 @@
    - 暗市情报贩子付 50 信用点对话；
    - 盗版累计 40 张后的律师函与裁决保释（1500 保释 vs 拒付逮捕）交互选项。
 2. **正式出货发布**：
-   - 已通过 `.\工具库\build\New-ReleasePackage.ps1 -Mod Arcade` 生成零能力工坊上传目录 `build\release-pkg\DeepSpaceArcade`（含自闭合 `<Capabilities />`、`preview.png`、DLL、`Textures\`、`Books\`）及 [工坊介绍](docs/workshop-desc.txt) / [更新说明](docs/workshop-note.txt)，待最终人验与授权上传 Steam 工坊。
+   - 已通过 `.\工具库\build\New-ReleasePackage.ps1 -Mod Arcade` 生成零能力工坊上传目录 `build\release-pkg\DeepSpaceArcade`（含自闭合 `<Capabilities />`、`preview.png`、DLL、`Textures\`、`Books\`）及 [工坊介绍](docs/workshop-desc.txt) / [更新说明](docs/workshop-note.txt)。
+   - **已发布到 Steam 创意工坊**（见 §5 发布记录）；后续更新走 `.\工具库\build\Publish-Workshop.ps1 -Mod Arcade -Id 3846263529 -Note "..."`。
 
 ## 3. 常用命令与工具位置
 
@@ -55,6 +56,9 @@
 .\工具库\build\Build-Mod.ps1 -Mod Arcade -PublicRelease -Scan  # 编译零能力公开版并跑 ModScanner 校验
 .\工具库\build\Build-Mod.ps1 -Mod Arcade -PublicRelease -Install # 编译并同步安装（DLL/Textures/Books/manifest）
 .\工具库\build\New-ReleasePackage.ps1 -Mod All                 # 一键组装双模组零能力工坊发布包
+.\工具库\build\Publish-Workshop.ps1 -Mod Arcade                # 重新打包并创建新工坊物品
+.\工具库\build\Publish-Workshop.ps1 -Mod Arcade -Id 3846263529 -Note "v0.2.1 ..."  # 更新已发布物品
+.\工具库\build\Publish-Workshop.ps1 -Mod Arcade -VerifyOnly -Id 3846263529         # 查服务端详情
 ```
 
 - 长期工具：[工具库\README.md](../工具库/README.md) ｜ 经验库：[共享开发\模组制作经验库\README.md](../共享开发/模组制作经验库/README.md) ｜ 临时缓存：`缓存文件夹\`（`save-backup-20261126-0640` 禁止删除）。
@@ -64,8 +68,18 @@
 
 | 阶段 | 摘要 |
 | --- | --- |
+| 079 | **正式发布到 Steam 创意工坊**：去掉两张封面上的卖点胶囊条（改用邻接铆钉板/墙面纹理修补，残留高饱和像素扫描归零）后重新打包；新增 `工具库\build\WorkshopUploader`（Steamworks.NET 驱动 `SteamUGC` 的 CreateItem / StartItemUpdate / SubmitItemUpdate，支持 `--dry-run` / `--verify`）与 `Publish-Workshop.ps1` 一键发布脚本；《深空电玩》发布为工坊物品 `3846263529`（公开，v0.2.0，`fileSize=5911154` 与本地包一致、`banned=False`、封面与 633 字描述已上传）。 |
 | 078 | **工坊封面制作与双模组零能力封装验收**：制作《深空电玩》1280×720（747.9 KB）赛博像素工作台 + 银狼 + 11 件核心道具封面 `preview.png`，撰写 UTF-8 无 BOM 工坊简介 [workshop-desc.txt](docs/workshop-desc.txt) 与更新说明 [workshop-note.txt](docs/workshop-note.txt)；升级统一封装脚本 `New-ReleasePackage.ps1`（与 `Test-ArcadeLoaderScan.ps1` / `ArcadeLoaderScanProbe.cs`），打包出 `build\release-pkg\DeepSpaceArcade`（172 文件，`<Capabilities />`）并通过 `ModScanner` 零能力扫描、扩展名白名单与 `Run-Regression.ps1` 全绿校验。 |
 | 077 | **蒸馏 Better Newspapers 并实装 5 张《深空电玩》报纸事件配图**：反编译 `NewspaperIllustrations.dll`（工坊 `3839534065`）提炼其 9 色泛黄油墨色板（`#383631`~`#F6F2CF`）+ 2×2 拜耳半色调网点 + 40×40 九宫格磨损相框；生成并转换 5 张 512×512 配图（`arc_news_weekly` / `arc_news_pga` / `arc_news_glut` / `arc_news_leak` / `arc_news_release`）及 `arc_news_frame.png`；新增零能力 `ArcNewspaperArt.cs`（`[HarmonyAfter("mod.local.newspaper.illustrations")]` + `layout1..4Elements` 遍历 + 避让页脚与「柜台笑谈」等栏目），Slot 1 真机开启 Better Newspapers 实测截图零遮挡通过；沉淀 `newsprint-tone.py`、`gen_fz_art.py`、`NewspaperArtHelper.cs`、经验库 16 号及 `probably-stolen-moddev` 技能。 |
 | 076 | **清理历史归档并完成 Slot 1 全链路真机实测与截图核验**：将 §6–§17 及 `031–073` 历史流水归档至 [HISTORY-031-074.md](archive/progress/HISTORY-031-074.md)，删除已作废的买家半身像/盗版痕迹两项过期代办；修复真机发现的 `ArcShowcase.TryTrimTypeTotalValue` 专类计价归零缺陷（`gameVal=220`/`hwVal=420` 恢复正常）；Slot 1 真机逐项实测并截图验收通过：放大镜兼容浮窗与自检面板、标签打印机行名与下拉框、NPC 立绘（`dnpc_buyer_03`）与对峙弹窗、翻新整备、概率维修、展柜派客、盗版查扣台账、`cartelSec` 没收、第 13→14 天跨夜刻录出盘与正式发售新闻。 |
 | 075 | **对齐 Vanilla Machine Animations 重构刻录机动画与修复市场补丁**：反编译蒸馏 `Vanilla Machine Animations`（`3839773708`），将散图合并为 8 列雪碧图 `arc_burner_running__frames.png`（384×48），重构 `ArcBurnerAnim` 走 `ValidateSelectLocked` + 零存档污染 `Image.sprite` 替换 + `MachineHelper.CanPower` 实时供电判定（彻底修好放电池不生效/拔电池不停）；查证同款机器估价差异源自原版子物品价值累加（780 基础 + 电池/芯片/盘）；修复 `ArcMarketEventFeaturePatch` 目标方法错误；沉淀 `pack-spritesheet.py`、`SpriteSheetMachineAnim.cs`、经验库 15 号及 `probably-stolen-moddev` 技能。 |
 | 074 | **建立本地 Git 仓库与规范重构瘦身**：清理 80+ 历史临时构建/冗余拆分与假断言；重写 `AGENTS.md` 与编程规范；8 大模块去重瘦身、手写 IL Transpiler 53→0。 |
+
+## 5. 工坊发布记录
+
+| 序号 | 日期 | 版本 | 物品 ID | 可见性 | 服务端校验 |
+| --- | --- | --- | --- | --- | --- |
+| r1 | 2026-11-26 | 0.2.0 | [`3846263529`](https://steamcommunity.com/sharedfiles/filedetails/?id=3846263529) | 公开 | `fileSize=5911154`（与本地包 5.6 MB 一致）、`banned=False`、封面已上传、描述 633 字 |
+
+- 上传账号：凉宫千夏（`76561198227891812`），经本机已登录 Steam 会话调用 `SteamUGC`，未使用任何密码或 API key。
+- 未完成的服务端下载比对：`DownloadItem` 会改写玩家订阅状态，需单独授权，故未执行；目前以 `fileSize` + 本地 `package-sha256.txt` 为准。
