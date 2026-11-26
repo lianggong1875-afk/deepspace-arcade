@@ -1,0 +1,155 @@
+# -*- coding: utf-8 -*-
+"""盘面三方案对比：32px 纯封面 / 64px 纯封面 / 32px 封面+中心符号。
+
+背景：32x32 的圆环可印区只有约 600 像素，整张封面压进去必然糊成色块。
+所以同时准备"提高分辨率"与"封面色块+符号"两条路，交给作者选。
+"""
+import math
+import os
+import sys
+from PIL import Image
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+sys.path.insert(0, HERE)
+from gen_disc_from_cover import COVER, OUT, COVERS  # 复用已生成的封面
+
+C_OUTLINE = (0x29, 0x22, 0x34, 255)
+C_DARK = (0x1A, 0x17, 0x22, 255)
+C_HI = (0xDD, 0xE4, 0xF0, 255)
+
+
+def hexc(s):
+    s = s.lstrip("#")
+    return (int(s[0:2], 16), int(s[2:4], 16), int(s[4:6], 16), 255)
+
+
+def cover_square(name, zoom=1.0):
+    """取封面中心区域（zoom<1 时更聚焦主体）。"""
+    p = os.path.join(COVER, "%s_cover.png" % name)
+    if not os.path.exists(p):
+        return None
+    im = Image.open(p).convert("RGBA")
+    w, h = im.size
+    side = int(min(w, h) * zoom)
+    x0 = (w - side) // 2
+    y0 = (h - side) // 2
+    return im.crop((x0, y0, x0 + side, y0 + side))
+
+
+def disc_base(size, r_out_ratio=0.95, hub_ratio=0.085):
+    im = Image.new("RGBA", (size, size), (0, 0, 0, 0))
+    px = im.load()
+    cx = cy = size / 2.0
+    r_out = size / 2.0 * r_out_ratio
+    for y in range(size):
+        for x in range(size):
+            d = math.hypot(x + 0.5 - cx, y + 0.5 - cy)
+            if d > r_out + 0.9:
+                continue
+            if d >= r_out - size * 0.045:
+                px[x, y] = C_OUTLINE
+            elif d <= size * hub_ratio:
+                px[x, y] = C_DARK
+            elif d <= size * (hub_ratio + 0.03):
+                px[x, y] = C_OUTLINE
+    return im, cx, cy, r_out
+
+
+def ring_mask(size, r_out, r_in):
+    m = Image.new("L", (size, size), 0)
+    px = m.load()
+    cx = cy = size / 2.0
+    for y in range(size):
+        for x in range(size):
+            d = math.hypot(x + 0.5 - cx, y + 0.5 - cy)
+            if r_in < d < r_out:
+                px[x, y] = 255
+    return m
+
+
+def build(name, size, symbol=None, zoom=0.86):
+    src = cover_square(name, zoom)
+    if src is None:
+        return None
+    im, cx, cy, r_out = disc_base(size)
+    small = src.resize((size, size), Image.BOX)
+    mask = ring_mask(size, r_out - size * 0.02, size * 0.115)
+    im.paste(small, (0, 0), mask)
+
+    px = im.load()
+    # 左上金属高光
+    for y in range(size):
+        for x in range(size):
+            d = math.hypot(x + 0.5 - cx, y + 0.5 - cy)
+            ang = math.atan2(y + 0.5 - cy, x + 0.5 - cx)
+            if r_out * 0.80 < d < r_out and -2.75 < ang < -2.05:
+                px[x, y] = C_HI
+
+    # 可选：中心叠一个符号（提高辨识度）
+    if symbol:
+        symbol(px, size)
+
+    return im
+
+
+# ---- 中心符号（小尺寸点缀，压在封面之上，带描边保证可读） ----
+def sym_ring(px, size):
+    cx = cy = size / 2.0
+    gold = hexc("#F0D070")
+    for y in range(size):
+        for x in range(size):
+            d = math.hypot(x + 0.5 - cx, y + 0.5 - cy)
+            ang = math.atan2(y + 0.5 - cy, x + 0.5 - cx)
+            rr = size * 0.235
+            if (rr - size * 0.028) < d < (rr + size * 0.028) and not (-0.6 < ang < 0.1):
+                px[x, y] = C_OUTLINE
+    for y in range(size):
+        for x in range(size):
+            d = math.hypot(x + 0.5 - cx, y + 0.5 - cy)
+            ang = math.atan2(y + 0.5 - cy, x + 0.5 - cx)
+            rr = size * 0.235
+            if (rr - size * 0.018) < d < (rr + size * 0.018) and not (-0.6 < ang < 0.1):
+                px[x, y] = gold
+
+
+def sym_star(px, size):
+    cx = cy = size / 2.0
+    white = hexc("#FFF6D0")
+    pts = [(0, 0), (0.09, 0.05), (-0.09, 0.05), (0.07, -0.08), (-0.07, -0.08)]
+    for dx, dy in pts:
+        x = int(cx + dx * size)
+        y = int(cy + dy * size)
+        for oy in (0, 1):
+            for ox in (0, 1):
+                if 0 <= x + ox < size and 0 <= y + oy < size:
+                    px[x + ox, y + oy] = C_OUTLINE
+    x0 = int(cx)
+    y0 = int(cy)
+    for ox in (0, 1):
+        for oy in (0, 1):
+            if 0 <= x0 + ox < size and 0 <= y0 + oy < size:
+                px[x0 + ox, y0 + oy] = white
+
+
+SYMBOLS = {"brokenring": sym_ring, "starfield": sym_star}
+
+
+def main():
+    tests = ["thatgame", "brokenring", "starfield"]
+    made = []
+    for name in tests:
+        a = build(name, 32)                                  # 32 纯封面
+        b = build(name, 64)                                  # 64 纯封面
+        c = build(name, 32, SYMBOLS.get(name))                # 32 封面+符号
+        for tag, im in (("a32", a), ("b64", b), ("c32sym", c)):
+            if im is None:
+                continue
+            path = os.path.join(OUT, "%s_%s.png" % (name, tag))
+            im.save(path)
+            made.append(path)
+            print("写出", os.path.basename(path))
+    print("done", len(made))
+
+
+if __name__ == "__main__":
+    main()

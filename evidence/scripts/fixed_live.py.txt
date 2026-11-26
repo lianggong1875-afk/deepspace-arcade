@@ -1,0 +1,171 @@
+﻿# -*- coding: utf-8 -*-
+"""深空电玩 v0.2.0-fixed 真机复验公共层。
+
+截图链路（完全不碰物理鼠标/键盘/窗口焦点）：
+    probe("shot <name>")
+      → 探针在 Unity 协程里 yield WaitForEndOfFrame
+      → ScreenCapture.CaptureScreenshotAsTexture()
+      → ImageConversion.EncodeToPNG → File.WriteAllBytes(shots/arcade_v020_fixed/<name>.png)
+      → python 轮询 shotinfo 直到 state=done，再读 PNG 头校验 1920x1080
+"""
+import json
+import os
+import struct
+import sys
+import time
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+sys.path.insert(0, HERE)
+from mcp_cli import mcp_tool, payload, q   # noqa: E402
+
+SHOTS = r"D:\0TavernWeave\probably-stolen\shots\arcade_v020_fixed"
+PROBE = "ArcadeProbe40.dll"
+STATE = os.path.join(HERE, "session_fixed.json")
+
+
+def refresh_ids():
+    if not os.path.exists(STATE):
+        return None, None
+    with open(STATE, encoding="utf-8") as f:
+        s = json.load(f)
+    return s["SID"], s["WID"]
+
+
+def attach():
+    """开测试会话 + 挂探针（不碰 reload_mod，纯测正式冷启动 DLL）。"""
+    s = q("get_game_status", {})
+    if not s.get("ready"):
+        sys.exit("游戏未 ready：%s" % json.dumps(s, ensure_ascii=False)[:200])
+    if s.get("saveSlot") != 1:
+        sys.exit("当前不是测试档 slot 1（saveSlot=%s），中止以免碰主档" % s.get("saveSlot"))
+    wid = s["worldId"]
+
+    old = s.get("sessionId")
+    if old:
+        r = q("close_test_session", {"session_id": old})
+        print("close old session:", json.dumps({k: r.get(k) for k in ("cleanupStatus", "sessionReleased")},
+                                               ensure_ascii=False))
+        wid = q("get_game_status", {}).get("worldId") or wid
+
+    sess = q("open_test_session", {})
+    sid = sess.get("sessionId")
+    if not sid:
+        sys.exit("open_test_session 失败: " + json.dumps(sess, ensure_ascii=False)[:300])
+    lp = q("load_probe_module", {"session_id": sid, "world_id": wid, "filename": PROBE}, timeout=420)
+    print("load_probe:", json.dumps(lp, ensure_ascii=False)[:220])
+    wid = lp.get("worldId") or wid
+    with open(STATE, "w", encoding="utf-8") as f:
+        json.dump({"SID": sid, "WID": wid, "PROBE": PROBE}, f, ensure_ascii=False)
+    return sid, wid
+
+
+def probe(cmd, timeout=180):
+    sid, wid = refresh_ids()
+    return payload(mcp_tool("call_probe",
+                            {"session_id": sid, "world_id": wid, "command": cmd},
+                            timeout=timeout))
+
+
+def png_size(path):
+    with open(path, "rb") as f:
+        head = f.read(33)
+    if head[:8] != b"\x89PNG\r\n\x1a\n":
+        raise ValueError("not a png: " + path)
+    return struct.unpack(">II", head[16:24])
+
+
+class ShotError(Exception):
+    pass
+
+
+def shot(name, frames=4, settle=0.25, timeout=20.0):
+    os.makedirs(SHOTS, exist_ok=True)
+    path = os.path.join(SHOTS, name if name.endswith(".png") else name + ".png")
+    if os.path.exists(path):
+        os.remove(path)
+
+    probe("shotreset")
+    arm = probe("shot %s %d" % (name[:-4] if name.endswith(".png") else name, frames))
+    if not arm.get("ok"):
+        raise ShotError("arm failed: " + json.dumps(arm, ensure_ascii=False)[:300])
+    time.sleep(settle)
+    return collect(name, timeout=timeout)
+
+
+def collect(name, timeout=20.0):
+    path = os.path.join(SHOTS, name if name.endswith(".png") else name + ".png")
+    info = {}
+    deadline = time.time() + timeout
+    while time.time() < deadline:
+        info = probe("shotinfo")
+        if info.get("state") in ("done", "error"):
+            break
+        time.sleep(0.15)
+    if info.get("state") != "done":
+        raise ShotError("shot not done: " + json.dumps(info, ensure_ascii=False)[:300])
+    if not os.path.exists(path):
+        raise ShotError("probe says done but file missing: " + path)
+
+    w, h = png_size(path)
+    size = os.path.getsize(path)
+    rec = {
+        "name": os.path.basename(path),
+        "path": path,
+        "width": w,
+        "height": h,
+        "bytes": size,
+        "probeWidth": info.get("width"),
+        "probeHeight": info.get("height"),
+        "nonBlackPermille": info.get("nonBlackPermille"),
+        "sprite": info.get("sprite"),
+        "line": info.get("line"),
+    }
+    print("   [shot] %-34s %dx%d  %d bytes  nonBlack=%s‰  sprite=%s"
+          % (rec["name"], w, h, size, rec["nonBlackPermille"], rec.get("sprite")))
+    assert (w, h) == (1920, 1080), "分辨率不是 1920x1080：%dx%d (%s)" % (w, h, path)
+    assert size > 30000, "截图太小，可能没画东西：%d" % size
+    if rec["nonBlackPermille"] is not None:
+        assert rec["nonBlackPermille"] > 30, "截图几乎全黑（窗口可能被最小化）：%s‰" % rec["nonBlackPermille"]
+    return rec
+
+
+def wait(seconds=0.5):
+    time.sleep(seconds)
+
+
+_results = []
+
+
+def step(name, cond, detail=None):
+    ok = bool(cond)
+    _results.append((name, ok))
+    print("   [%s] %s%s" % ("PASS" if ok else "FAIL", name,
+                           "" if detail is None else "  -> " + json.dumps(detail, ensure_ascii=False)[:300]))
+    return ok
+
+
+def summary():
+    passed = sum(1 for _, ok in _results if ok)
+    print("\n== 断言汇总: %d/%d 通过 ==" % (passed, len(_results)))
+    for n, ok in _results:
+        print("   %s  %s" % ("PASS" if ok else "FAIL", n))
+    return passed == len(_results) and len(_results) > 0
+
+
+def diff_bbox(path_a, path_b, tol=12):
+    """两张 1920x1080 真机帧的差异像素数与包围盒（用来证明 tooltip 真的画上去了）。"""
+    from PIL import Image
+    import numpy as np
+    a = np.asarray(Image.open(path_a).convert("RGB"), dtype=np.int16)
+    b = np.asarray(Image.open(path_b).convert("RGB"), dtype=np.int16)
+    if a.shape != b.shape:
+        raise ValueError("size mismatch: %s vs %s" % (a.shape, b.shape))
+    d = np.abs(a - b).max(axis=2)
+    mask = d > tol
+    n = int(mask.sum())
+    if n == 0:
+        return {"count": 0, "bbox": None, "width": 0, "height": 0}
+    ys, xs = np.nonzero(mask)
+    return {"count": n, "bbox": [int(xs.min()), int(ys.min()), int(xs.max()), int(ys.max())],
+            "width": int(xs.max() - xs.min() + 1), "height": int(ys.max() - ys.min() + 1)}
+

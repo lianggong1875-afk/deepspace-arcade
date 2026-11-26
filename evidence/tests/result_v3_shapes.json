@@ -1,0 +1,55 @@
+{
+ "checks": [
+  {
+   "name": "在测试档 slot 1",
+   "ok": true,
+   "detail": 1
+  },
+  {
+   "name": "gridSize == 16",
+   "ok": true,
+   "detail": 16
+  },
+  {
+   "name": "物品总数 46（含两本原版手册）",
+   "ok": true,
+   "detail": 46
+  },
+  {
+   "name": "全部物品 shape 尺寸符合规格",
+   "ok": true,
+   "detail": {
+    "fail": 0
+   }
+  },
+  {
+   "name": "全部物品格子 100% 实心（0 hole）",
+   "ok": true,
+   "detail": 0
+  },
+  {
+   "name": "每个 id 都有预设期望",
+   "ok": true,
+   "detail": 0
+  },
+  {
+   "name": "旧算法确实会在 16 件盒装光盘上算出缺格（回归对照）",
+   "ok": true,
+   "detail": {
+    "items": 16,
+    "holes": 48
+   }
+  }
+ ],
+ "shapes": {
+  "ok": true,
+  "gridSize": 16,
+  "itemCount": 46,
+  "pass": 46,
+  "fail": 0,
+  "totalHoles": 0,
+  "noExpectation": 0,
+  "oldAlgorithmBrokenItems": 16,
+  "oldAlgorithmHoles": 48
+ }
+}

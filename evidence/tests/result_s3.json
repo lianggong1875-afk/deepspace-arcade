@@ -1,0 +1,58 @@
+{
+ "book": {
+  "count": 23,
+  "entry7699": [
+   {
+    "number": 7699,
+    "name": "银狼",
+    "localizedName": "银狼",
+    "locID": "arc_silverwolf_phone",
+    "dialogFuncId": "ARC_SILVERWOLF_PHONE",
+    "type": "Supplier",
+    "state": "Regular",
+    "dialedBefore": true,
+    "cooldown": 0,
+    "cooldownDuration": 2,
+    "shownInBook": true
+   }
+  ]
+ },
+ "options": [
+  "[订购刻录补给包：空白光盘与随机母盘芯片]",
+  "[订购装机硬件包：显卡、内存与空机箱套件]",
+  "[订购整备工具包：硬件整备套件、光盘修复膏与收纳盒]",
+  "[订购台式刻录设备与空白盘打印芯片]",
+  "[先不订了，挂断]"
+ ],
+ "shot": {
+  "name": "03_sw_phone_7699.png",
+  "path": "D:\\0TavernWeave\\probably-stolen\\shots\\arcade_v020\\03_sw_phone_7699.png",
+  "width": 1920,
+  "height": 1080,
+  "bytes": 728886,
+  "probeWidth": 1920,
+  "probeHeight": 1080,
+  "nonBlackPermille": 1000,
+  "sprite": "sw_sad",
+  "line": null
+ },
+ "after_order": {
+  "phone": {
+   "number": 7699,
+   "name": "银狼",
+   "localizedName": "银狼",
+   "state": "Cooldown",
+   "dialed": true,
+   "cooldown": 2,
+   "cooldownDuration": 2,
+   "shownInBook": true
+  },
+  "future": [
+   "freya_courier@1",
+   "arc_silverwolf_delivery@1",
+   "ai_deepseek@1",
+   "arc_silverwolf_delivery@1"
+  ],
+  "raw": "sw_intro_done|sw_intro_day=-1|sw_supply_day=12|sw_pack_pending|sw_pack=1"
+ }
+}

@@ -1,0 +1,66 @@
+# -*- coding: utf-8 -*-
+"""从动画模组的帧图里切出原版机器的首帧，作为美术参考。
+
+AnimationData 里每台机器都记了 (帧宽, 帧高, 帧数)，帧图是这些帧拼成的网格。
+切第一帧 = 该机器"静止/启动"的样子，正是我们要对齐的原版美术。
+"""
+import os
+from PIL import Image
+
+D = r"D:\steam\steamapps\workshop\content\4348910\3839773708\Textures\Items"
+OUT = r"D:\0TavernWeave\probably-stolen\shots"
+
+# (sheet 名, 帧宽, 帧高) —— 取自反编译出来的 AnimationData 字典
+MACHINES = [
+    ("vanilla__printer_running", 48, 48),
+    ("vanilla__furnace_running", 48, 48),
+    ("vanilla__blender_running", 48, 48),
+    ("vanilla__heating_plate_running", 48, 48),
+    ("vanilla__evaporator_running", 48, 48),
+    ("vanilla__chem_finisher_running", 48, 48),
+    ("vanilla__fridge_running", 48, 48),
+    ("vanilla__alarm_system_running", 48, 48),
+    ("vanilla__dna_manipulator_running", 48, 48),
+    ("vanilla__bottle_printer_running", 32, 48),
+    ("vanilla__animal_cage_running", 64, 48),
+]
+
+
+def main():
+    tiles = []
+    for sheet, fw, fh in MACHINES:
+        p = os.path.join(D, sheet + "__frames.png")
+        if not os.path.exists(p):
+            print("缺帧图:", sheet)
+            continue
+        im = Image.open(p).convert("RGBA")
+        cols = im.width // fw
+        rows = im.height // fh
+        first = im.crop((0, 0, fw, fh))
+        tiles.append((sheet.replace("vanilla__", "").replace("_running", ""), first, cols * rows, (fw, fh)))
+        print("%-24s 帧图 %s  单帧 %dx%d  共 %d 帧 (%dx%d 网格)" % (sheet, im.size, fw, fh, cols * rows, cols, rows))
+
+    if not tiles:
+        return
+    Z = 4
+    cellW, cellH = 48 * Z + 24, 48 * Z + 46
+    cols = 4
+    rows = (len(tiles) + cols - 1) // cols
+    sheet = Image.new("RGB", (cellW * cols, cellH * rows), (24, 22, 31))
+    from PIL import ImageDraw
+    dr = ImageDraw.Draw(sheet)
+    for i, (name, im, frames, size) in enumerate(tiles):
+        big = im.resize((im.width * Z, im.height * Z), Image.NEAREST)
+        bg = Image.new("RGBA", big.size, (24, 22, 31, 255))
+        bg.alpha_composite(big)
+        x = (i % cols) * cellW + 12
+        y = (i // cols) * cellH + 10
+        sheet.paste(bg.convert("RGB"), (x, y))
+        dr.text((x, y + big.height + 4), name, fill=(230, 230, 242))
+        dr.text((x, y + big.height + 18), "%dx%d  %d帧" % (size[0], size[1], frames), fill=(130, 140, 160))
+    sheet.save(os.path.join(OUT, "vanilla-machines-ref.png"))
+    print("\n参考图 -> shots/vanilla-machines-ref.png")
+
+
+if __name__ == "__main__":
+    main()

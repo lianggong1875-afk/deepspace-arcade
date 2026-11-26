@@ -1,0 +1,121 @@
+# -*- coding: utf-8 -*-
+"""场景 4：游戏终端（hw_console）三插槽组装窗口 + 溢价条件（04_console_assembly.png）
+
+断言：
+  · 终端有 3 个插槽（显卡 + 内存 I + 内存 II）
+  · 装 1 显卡 + 2 内存后条件文案变成「配置：满配整机（运行稳定）」，且**不含括号百分比**
+  · 估值 = 基础价 + 子物品价值（原版已经算进去）+ 25% 集装溢价，**不双倍计价**
+"""
+import json
+import os
+import sys
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+sys.path.insert(0, HERE)
+import live                                     # noqa: E402
+from live import probe, shot, step              # noqa: E402
+
+RESULT = {}
+
+
+def main():
+    probe("patchitem")
+    probe("safe")
+    probe("closeall")
+    if (probe("status") or {}).get("current"):
+        probe("dismiss")
+        live.wait(2.6)
+    probe("closeall")
+
+    print("[1] 准备 1 台空机箱 + 1 块显卡 + 2 根内存")
+    setup = probe("consolesetup")
+    print("    ->", json.dumps(setup, ensure_ascii=False)[:400])
+    if not setup.get("ok"):
+        sys.exit("备料失败: " + json.dumps(setup, ensure_ascii=False)[:300])
+    console = setup.get("console") or {}
+    base_value = setup.get("consoleValue")
+    print("[2] 空机箱 估值 =", base_value, "| 条件:", json.dumps(
+        [c.get("display") for c in ((probe("consoleinfo") or {}).get("console") or {}).get("features", [])
+         if c.get("cat") == "ARC_CONSOLE_BUILD"], ensure_ascii=False))
+    RESULT["base"] = {"console": console, "value": base_value}
+
+    # 各散件的价值（用于核对"不双倍计价"）
+    parts = {}
+    for pid in ("hw_gpu_mk3", "hw_ram_128x"):
+        info = probe("iteminfo " + pid) or {}
+        it = ((info.get("item") or {}).get("item") or {})
+        parts[pid] = {"value": it.get("value"), "name": it.get("name")}
+    print("[3] 散件价值:", json.dumps(parts, ensure_ascii=False))
+    RESULT["parts"] = parts
+
+    print("[4] 打开终端扩展仓窗口")
+    op = probe("consoleopen")
+    print("    ->", json.dumps({k: op.get(k) for k in ("ok", "visible", "slots")}, ensure_ascii=False)[:500])
+    slots = op.get("slots") or []
+    step("终端有 3 个插槽（显卡 + 内存 I + 内存 II）", len(slots) >= 3, len(slots))
+
+    print("[5] 装入显卡与两根内存")
+    seq = [(0, "hw_gpu_mk3"), (1, "hw_ram_128x"), (2, "hw_ram_128x")]
+    ins = []
+    for idx, pid in seq:
+        r = probe("consoleinsert %d %s" % (idx, pid))
+        ins.append(r)
+        print("    slot %d <- %-12s %s" % (idx, pid, json.dumps(
+            {k: r.get(k) for k in ("ok", "inSlot", "slotItem", "value")}, ensure_ascii=False)))
+    RESULT["inserts"] = ins
+    step("显卡装进插槽 0", bool((ins[0] or {}).get("inSlot")), (ins[0] or {}).get("slotItem"))
+    step("内存 I 装进插槽 1", bool((ins[1] or {}).get("inSlot")), (ins[1] or {}).get("slotItem"))
+    step("内存 II 装进插槽 2", bool((ins[2] or {}).get("inSlot")), (ins[2] or {}).get("slotItem"))
+
+    live.wait(0.5)
+    info = probe("consoleinfo") or {}
+    val = info.get("value")
+    feats = [c for c in ((info.get("console") or {}).get("features") or [])
+             if c.get("cat") == "ARC_CONSOLE_BUILD"]
+    displays = [c.get("publicDisplay") for c in feats] + [c.get("condDisplay") for c in feats]
+    print("[6] 装好后：估值 =", val, "| 条件 =", json.dumps(displays, ensure_ascii=False))
+    print("    子物品 =", json.dumps([c.get("id") for c in ((info.get("console") or {}).get("children") or [])],
+                                     ensure_ascii=False))
+    RESULT["after"] = {"value": val, "displays": displays, "console": info.get("console"),
+                       "slots": info.get("slots")}
+
+    step("条件变为「配置：满配整机（运行稳定）」",
+         any((d == "配置：满配整机（运行稳定）") for d in displays if d), displays)
+    step("条件里没有残留括号百分比",
+         all(("%" not in (d or "")) for d in displays if d), displays)
+
+    children = ((info.get("console") or {}).get("children") or [])
+    child_value = sum((c.get("value") or 0) for c in children)
+    mod = None
+    for c in feats:
+        if c.get("condMod") is not None:
+            mod = c.get("condMod")
+    print("[7] 计价核对：基础 %s + 子件 %s + 溢价 %s%% = %s vs 实际 %s" %
+          (base_value, child_value, mod, None, val))
+    RESULT["math"] = {"base": base_value, "childValue": child_value, "modValue": mod, "actual": val}
+    # 原版 GetNegociatedValue 已经把子物品价值算进去，所以溢价只能落在"基础价 + 子件归集"之后的 25% 上
+    step("估值 > 基础价（子件价值确实计入）", (val or 0) > (base_value or 0), {"actual": val, "base": base_value})
+    expect = int(round((base_value or 0) * 1.25)) + child_value
+    step("估值 = 基础价×1.25 + 子件价值（恰好一次，没有双倍计价）",
+         abs((val or 0) - expect) <= 3, {"actual": val, "expect": expect,
+                                         "base": base_value, "children": child_value})
+
+    print("[8] 抓拍 1920x1080（组装窗口）")
+    rec = shot("04_console_assembly", frames=10)
+    RESULT["shot"] = rec
+    step("拿到 04 截图", rec.get("width") == 1920, rec.get("name"))
+
+    print("[9] 再拍一张放大镜检视（条件文案同框）")
+    ins = probe("inspect hw_console_refurb")
+    print("    inspect ->", json.dumps({k: ins.get(k) for k in ("ok", "ui", "condition")}, ensure_ascii=False)[:400])
+    live.wait(0.8)
+    rec2 = shot("04b_console_condition", frames=8)
+    RESULT["shot2"] = rec2
+
+    with open(os.path.join(HERE, "result_s4.json"), "w", encoding="utf-8") as fh:
+        json.dump(RESULT, fh, ensure_ascii=False, indent=1)
+    print("done")
+
+
+if __name__ == "__main__":
+    main()

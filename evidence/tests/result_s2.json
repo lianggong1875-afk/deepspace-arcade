@@ -1,0 +1,209 @@
+{
+ "front": {
+  "ids": [
+   "arc_manual",
+   "arc_hw_manual",
+   "gd_g_starfield",
+   "gd_p_starfield",
+   "arc_refurb_kit",
+   "arc_burner",
+   "gd_blank",
+   "gd_blank",
+   "gd_blank",
+   "arc_chip_brokenring",
+   "arc_chip_brokenring",
+   "arc_refurb_kit",
+   "arc_disc_polish",
+   "hw_ram_128x"
+  ],
+  "count": 14
+ },
+ "supply_texts": [
+  {
+   "title": "银狼",
+   "text": "这周外环电网波动大，好几个私人机房在抛售备件。我挑了成色还过得去的带过来了，看看有没有能塞进你货架的。",
+   "sprite": "sw_portrait"
+  },
+  {
+   "title": "银狼",
+   "text": "顺便送你条免费情报——这周外环局域网全在疯抢《深空：星野》，正版盘放到柜台上基本不愁高价接盘。至于要不要趁热刻几张高仿混水摸鱼，看你手艺咯。",
+   "sprite": "sw_portrait"
+  }
+ ],
+ "shot02": {
+  "name": "02_sw_expressions_and_supply.png",
+  "path": "D:\\0TavernWeave\\probably-stolen\\shots\\arcade_v020\\02_sw_expressions_and_supply.png",
+  "width": 1920,
+  "height": 1080,
+  "bytes": 827658,
+  "probeWidth": 1920,
+  "probeHeight": 1080,
+  "nonBlackPermille": 1000,
+  "sprite": "sw_portrait",
+  "line": null
+ },
+ "afraid": {
+  "express": {
+   "sprite": "sw_afraid",
+   "clientId": "arc_silverwolf_supply",
+   "isOurs": true,
+   "dealt": false,
+   "emptyLeavePending": false,
+   "portraits": [
+    {
+     "key": "sw_portrait",
+     "present": true,
+     "w": 761,
+     "h": 1028,
+     "ppu": 667.5325,
+     "worldW": 1.14001942,
+     "worldH": 1.54,
+     "pivot": "380.5,675.396"
+    },
+    {
+     "key": "sw_happy",
+     "present": true,
+     "w": 761,
+     "h": 1028,
+     "ppu": 667.5325,
+     "worldW": 1.14001942,
+     "worldH": 1.54,
+     "pivot": "380.5,675.396"
+    },
+    {
+     "key": "sw_sad",
+     "present": true,
+     "w": 761,
+     "h": 1028,
+     "ppu": 667.5325,
+     "worldW": 1.14001942,
+     "worldH": 1.54,
+     "pivot": "380.5,675.396"
+    },
+    {
+     "key": "sw_afraid",
+     "present": true,
+     "w": 761,
+     "h": 1028,
+     "ppu": 667.5325,
+     "worldW": 1.14001942,
+     "worldH": 1.54,
+     "pivot": "380.5,675.396"
+    }
+   ]
+  },
+  "shot": {
+   "name": "02b_sw_afraid.png",
+   "path": "D:\\0TavernWeave\\probably-stolen\\shots\\arcade_v020\\02b_sw_afraid.png",
+   "width": 1920,
+   "height": 1080,
+   "bytes": 568189,
+   "probeWidth": 1920,
+   "probeHeight": 1080,
+   "nonBlackPermille": 1000,
+   "sprite": "sw_afraid",
+   "line": "等等！把枪口挪开！我只是个卖游戏盘的技术宅，犯不着开红名火拼吧！"
+  },
+  "framing": {
+   "ok": true,
+   "sprite": "sw_afraid",
+   "screenW": 1920,
+   "screenH": 1080,
+   "ortho": true,
+   "orthoSize": 1.35,
+   "aspect": 1.77777779,
+   "spriteWorldW": 1.14001942,
+   "spriteWorldH": 1.54,
+   "spriteMinY": 0.565178037,
+   "spriteMaxY": 2.10517788,
+   "viewTop": 2.56,
+   "viewBottom": -0.139999986,
+   "headroom": 0.454822063,
+   "footroom": 0.705178,
+   "insideHorizontal": true,
+   "insideVertical": true,
+   "monoPos": "0.00394094,1.576958",
+   "monoActive": true,
+   "spriteEnabled": true
+  }
+ },
+ "happy": {
+  "express": {
+   "sprite": "sw_portrait",
+   "clientId": "arc_silverwolf_supply",
+   "isOurs": true,
+   "dealt": true,
+   "emptyLeavePending": false,
+   "portraits": [
+    {
+     "key": "sw_portrait",
+     "present": true,
+     "w": 761,
+     "h": 1028,
+     "ppu": 667.5325,
+     "worldW": 1.14001942,
+     "worldH": 1.54,
+     "pivot": "380.5,675.396"
+    },
+    {
+     "key": "sw_happy",
+     "present": true,
+     "w": 761,
+     "h": 1028,
+     "ppu": 667.5325,
+     "worldW": 1.14001942,
+     "worldH": 1.54,
+     "pivot": "380.5,675.396"
+    },
+    {
+     "key": "sw_sad",
+     "present": true,
+     "w": 761,
+     "h": 1028,
+     "ppu": 667.5325,
+     "worldW": 1.14001942,
+     "worldH": 1.54,
+     "pivot": "380.5,675.396"
+    },
+    {
+     "key": "sw_afraid",
+     "present": true,
+     "w": 761,
+     "h": 1028,
+     "ppu": 667.5325,
+     "worldW": 1.14001942,
+     "worldH": 1.54,
+     "pivot": "380.5,675.396"
+    }
+   ]
+  },
+  "shot": {
+   "name": "02c_sw_happy.png",
+   "path": "D:\\0TavernWeave\\probably-stolen\\shots\\arcade_v020\\02c_sw_happy.png",
+   "width": 1920,
+   "height": 1080,
+   "bytes": 831762,
+   "probeWidth": 1920,
+   "probeHeight": 1080,
+   "nonBlackPermille": 1000,
+   "sprite": "sw_happy",
+   "line": "成交。信用点到账速度还行，下次有稀有镜像再给你留着。"
+  },
+  "line": "成交。信用点到账速度还行，下次有稀有镜像再给你留着。"
+ },
+ "sad": {
+  "shot": {
+   "name": "02d_sw_sad.png",
+   "path": "D:\\0TavernWeave\\probably-stolen\\shots\\arcade_v020\\02d_sw_sad.png",
+   "width": 1920,
+   "height": 1080,
+   "bytes": 843346,
+   "probeWidth": 1920,
+   "probeHeight": 1080,
+   "nonBlackPermille": 1000,
+   "sprite": "sw_sad",
+   "line": "挑挑拣拣半天结果空手点退出……真扫兴，走了。"
+  },
+  "line": "挑挑拣拣半天结果空手点退出……真扫兴，走了。"
+ }
+}

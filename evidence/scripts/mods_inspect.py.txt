@@ -1,0 +1,78 @@
+# -*- coding: utf-8 -*-
+"""只读探测：打开改装件面板，选中「深空电玩」，把它详情面板上的每一行文字和按钮全部打印出来。
+
+不做任何写操作，只看清楚界面到底在说什么（是否已批准 / 是否启用 / 有什么提示）。
+"""
+import json
+import sys
+import os
+import time
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+sys.path.insert(0, HERE)
+from mcp_cli import q  # noqa: E402
+
+MOD_TEXT = "深空电玩"
+
+
+def ui(**kw):
+    a = {"view": "overview", "max_nodes": 1200, "limit": 200}
+    a.update(kw)
+    return q("query_ui", a)
+
+
+def find_mod():
+    for filt in (None, "电玩"):
+        r = ui(**({"text_contains": filt} if filt else {}))
+        wid = r.get("worldId")
+        for e in r.get("entries") or []:
+            if MOD_TEXT in (e.get("text") or ""):
+                return wid, e
+    return None, None
+
+
+def click(entry, wid):
+    d = q("get_ui_details", {"world_id": wid, "ui_ref": entry["uiRef"]})
+    ref = (d.get("observation") or {}).get("actionRef")
+    if not ref:
+        return {"_error": "no actionRef"}
+    return q("operate_ui", {"world_id": wid, "action": "click", "target_ref": ref})
+
+
+def main():
+    wid, ents = (None, (ui().get("entries") or []))
+    if not any((e.get("name") or "") == "CloseButton" for e in ents):
+        b = next((e for e in ents if (e.get("name") or "") == "ButtonMod"), None)
+        if not b:
+            sys.exit("主菜单上找不到「改装件」")
+        click(b, ui().get("worldId"))
+        time.sleep(1.5)
+
+    wid, me = find_mod()
+    if not me:
+        sys.exit("找不到模组条目")
+    print("select:", json.dumps(click(me, wid), ensure_ascii=False)[:160])
+    time.sleep(1.2)
+
+    r = ui()
+    wid = r.get("worldId") or wid
+    print("\n--- 面板里所有 Text / Button 节点 ---")
+    for e in r.get("entries") or []:
+        role = e.get("role") or ""
+        if role not in ("Text", "Button", "Toggle"):
+            continue
+        nm = (e.get("name") or "")
+        tx = (e.get("text") or "").replace("\n", " ")
+        d = q("get_ui_details", {"world_id": wid, "ui_ref": e["uiRef"]})
+        path = d.get("path") or ""
+        if "ModElement" in path and MOD_TEXT not in tx:
+            continue          # 跳过别的模组条目
+        if "/Content[0]/ModElement" in path and MOD_TEXT in tx:
+            print("   [list item] %-24s %-10s %s" % (nm[:24], role, tx[:50]))
+            continue
+        short = path.split("_ModPanel")[-1] if "_ModPanel" in path else path
+        print("   %-26s %-10s %-46s | %s" % (nm[:26], role, tx[:46], short[:90]))
+
+
+if __name__ == "__main__":
+    main()

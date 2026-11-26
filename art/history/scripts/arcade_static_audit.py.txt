@@ -1,0 +1,394 @@
+# -*- coding: utf-8 -*-
+"""深空电玩 · 静态审计
+
+不开游戏就能查的几类问题：
+  1) 代码 + Books/*.json 引用的每一张 sprite 是否真的存在对应 png（漏图 = 游戏里显示 unknown）
+  2) 硬件题面：从 ArcHardware.Models 里逐型号解析 (Hi, Slots[].Key)，
+     **每个型号每个部位都必须有一张专属缺陷层**；题面之外的 *_def_* 一律算脏数据。
+     （旧的 hw_def_* 通用兜底图必须不存在：它会在内存条上画出风扇/贴纸/供电口）
+  3) Textures 里有没有真孤儿 png（既不被代码引用、也不被手册引用、也不在保留名单里）
+  4) 部署目录与源码目录的贴图/手册是否完全一致（漏部署 = 只有真机才炸）
+  5) 尺寸是否合规（检视层必须 256x256；微距图必须 692x340）
+  6) 物品 id 是否重复注册、中文规范
+  7) Books/*.json 版式体检：越界、同类元素互压、id 重名、文本溢出、sprite 缺失
+"""
+import json
+import os
+import re
+import sys
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+ROOT = r'D:\0TavernWeave\probably-stolen\mods\arcade'
+SRC = os.path.join(ROOT, 'src')
+BOOKS = os.path.join(ROOT, 'Books')
+TEX_DIRS = [os.path.join(ROOT, 'Textures', 'Items'),
+            os.path.join(ROOT, 'Textures', 'Paper')]
+DEPLOY_ROOT = r'D:\steam\steamapps\common\Probably Stolen\Mods\DeepSpaceArcade'
+DEPLOY_DIRS = [os.path.join(DEPLOY_ROOT, 'Textures', 'Items'),
+               os.path.join(DEPLOY_ROOT, 'Textures', 'Paper')]
+
+sys.path.insert(0, HERE)
+import fix_book_ids as bookcheck        # 版式体检复用同一套规则  # noqa: E402
+
+problems = []
+warnings = []
+
+# 刻意留着、不参与 sprite 表引用的整页插图
+KEEP_EXTRA = ['arc_man_structure', 'arc_man_defects', 'arc_man_hardware',
+              'arc_man_hw_gpu', 'arc_man_hw_ram',
+              'arc_gamer', 'arc_pawnshop', 'arc_hardware_nerd', 'arc_appraiser']
+
+FIG_SIZE = (692, 340)
+
+
+def read_sources():
+    out = {}
+    for f in sorted(os.listdir(SRC)):
+        if f.endswith('.cs'):
+            with open(os.path.join(SRC, f), encoding='utf-8') as fh:
+                out[f] = fh.read()
+    return out
+
+
+def cs_array(blob, name):
+    """取 C# 里 `string[] name = { "a", "b" };` 的字面量列表。"""
+    m = re.search(re.escape(name) + r'\s*=\s*\{(.*?)\};', blob, re.S)
+    return re.findall(r'"([^"]+)"', m.group(1)) if m else []
+
+
+def hw_hi_map(blob):
+    """ArcInspect.HwHiSprite：柜台 id -> 检视高清图 key。"""
+    m = re.search(r'HwHiSprite\(string id\).*?\{(.*?)\n        \}', blob, re.S)
+    out = {}
+    if m:
+        for a, b in re.findall(r'case\s+"([^"]+)":\s*return\s+"([^"]+)"', m.group(1)):
+            out[a] = b
+    return out
+
+
+def hw_sheets(blob):
+    """ArcHardware.Models：解析型号表（每个 HwSlot 的四段文案都抓出来）。
+
+    写法约定（一型号一块、一部位一个 HwSlot）：
+        new HwModel("gpu_mk1", "hw_hi_gpu1", "gpu", Keep(0, 1, 2),
+        ...
+            new HwSlot("screw", "散热器螺丝",
+                "判据……",
+                "顾客认怂那句……"),
+    slots 每项 = (缺陷层后缀, 疑点栏显示名, 判据, 承认台词)。字符串跨行也认。
+    """
+    m = re.search(r'internal static readonly HwModel\[\] Models\s*=\s*\{(.*?)\n        \};',
+                  blob, re.S)
+    if not m:
+        return []
+    sheets = []
+    for block in re.split(r'new HwModel\(', m.group(1))[1:]:
+        hm = re.match(r'\s*"([^"]+)",\s*"([^"]+)",\s*"([^"]+)"', block)
+        if not hm:
+            continue
+        cur = {'key': hm.group(1), 'hi': hm.group(2), 'kind': hm.group(3), 'slots': []}
+        for part in re.split(r'new HwSlot\(', block)[1:]:
+            strs = re.findall(r'"([^"]*)"', part)
+            if len(strs) >= 4:
+                cur['slots'].append((strs[0], strs[1], strs[2], strs[3]))
+            else:
+                cur['slots'].append(('?', '?', '?', '?'))
+        sheets.append(cur)
+    return sheets
+
+
+def png_keys(dirs):
+    """两个 Textures 子目录合起来就是运行时 sprite 表（同名以 Paper 为准）。"""
+    keys = set()
+    names = set()
+    for d in dirs:
+        if not os.path.isdir(d):
+            continue
+        for f in os.listdir(d):
+            if f.endswith('.png'):
+                keys.add(os.path.splitext(f)[0])
+                names.add(f)
+    return keys, names
+
+
+def main():
+    srcs = read_sources()
+    blob = '\n'.join(srcs.values())
+
+    # ---------- 1) 代码里真正取贴图的那几个入口 ----------
+    literal = set()
+    for pat in (r'SetSpriteAndShapeFromMod\([^,]+,\s*"([^"]+)"',
+                r'ModSprite\("([^"]+)"\)',
+                r'SetSprite\([^,]+,\s*"([^"]+)"',
+                r'return\s+"(hw_[a-z0-9_]+)"',
+                r'const\s+string\s+Sprite\w*\s*=\s*"([^"]+)"',
+                r'return\s+upright\s*\?\s*"([^"]+)"\s*:\s*"([^"]+)"'):
+        for hit in re.findall(pat, blob):
+            if isinstance(hit, tuple):
+                literal |= set(hit)
+            else:
+                literal.add(hit)
+    literal |= set(cs_array(blob, 'DiscLayers'))
+
+    # ---------- 2) 动态拼接：前缀 + key ----------
+    disc_keys = re.findall(r'new Title\("([a-z0-9]+)"', blob)            # ArcDiscs.Titles
+    hw_keys = re.findall(r'new Part\("([a-z0-9_]+)"', blob)              # ArcHardware.Parts
+    hi_map = hw_hi_map(blob)
+    hi_keys = sorted(set(hi_map.values()))
+
+    wanted = set(literal)
+    for pre in ('gd_hi_', 'gd_box_', 'gd_box_up_', 'gd_up_', 'gd_chip_'):
+        for k in disc_keys:
+            wanted.add(pre + k)
+    for k in hw_keys:                                                   # Part.Sprite = "hw_" + Key
+        wanted.add('hw_' + k)
+
+    # ---------- 3) 每个型号 x 每个合法部位的专属缺陷层 ----------
+    sheets = hw_sheets(blob)
+    if len(sheets) != len(hw_keys):
+        problems.append('型号表解析出 %d 个型号，但 Parts 里注册了 %d 个（题面缺型号？）'
+                        % (len(sheets), len(hw_keys)))
+    declared = set(x['key'] for x in sheets)
+    for k in hw_keys:
+        if k not in declared:
+            problems.append('型号 %s 没有检视题面（会退化成旧通用五项）' % k)
+    slot_total = 0
+    banned_on_ram = ('风扇', '轴承', '贴纸', '供电')
+    for sh in sheets:
+        if not (4 <= len(sh['slots']) <= 5):
+            problems.append('型号 %s 的题面有 %d 项（应 4~5 项）' % (sh['key'], len(sh['slots'])))
+        if len(sh['slots']) > 5:
+            problems.append('型号 %s 的题面超过 5 项，超出 ARC_CHK_* 位数' % sh['key'])
+        keys = [s[0] for s in sh['slots']]
+        if len(set(keys)) != len(keys):
+            problems.append('型号 %s 的题面有重复部位' % sh['key'])
+        for key, name, defect, admit in sh['slots']:
+            slot_total += 1
+            wanted.add(sh['hi'] + '_def_' + key)
+            if key == '?' or not name or not defect or not admit:
+                problems.append('型号 %s 的部位 %s 四段文案没写全（层名/显示名/判据/承认台词）'
+                                % (sh['key'], key))
+                continue
+            if len(name) > 6:
+                problems.append('型号 %s 的部位显示名 "%s" 超过 6 字，疑点栏会折行' % (sh['key'], name))
+            if sh['kind'] == 'ram' and any(b in name for b in banned_on_ram):
+                problems.append('内存条 %s 上出现不存在的部位名 "%s"（旧版错配）'
+                                % (sh['key'], name))
+    # 五个底层 Tag 名与光盘位序不许动：探针与存档都按这个读
+    tags = cs_array(blob, 'CheckTags')
+    expect = ["ARC_CHK_SEAL", "ARC_CHK_LETTER", "ARC_CHK_SERIAL", "ARC_CHK_COLOR", "ARC_CHK_HUB"]
+    if tags != expect:
+        problems.append('CheckTags 被改动了：%s（存档位序必须保持）' % tags)
+    if not re.search(r'internal const int SerialCheckIndex = 2;', blob):
+        problems.append('SerialCheckIndex 不是 2（盗版盘"只差内圈序列号"档会错位）')
+
+    # 旧的通用兜底图层必须彻底消失
+    for legacy in ('hw_def_screw', 'hw_def_pad', 'hw_def_bearing',
+                   'hw_def_label', 'hw_def_power'):
+        wanted.discard(legacy)
+
+    # 刻录机运行动画帧（名字在代码里按 "burner_run_" + frame 拼出来）
+    if 'burner_run_' in blob:
+        for i in range(8):
+            wanted.add('burner_run_%d' % i)
+
+    # ---------- 4) Books/*.json 引用的贴图 ----------
+    book_files = [f for f in sorted(os.listdir(BOOKS)) if f.endswith('.json')]
+    book_sprites = set()
+    for f in book_files:
+        with open(os.path.join(BOOKS, f), encoding='utf-8') as fh:
+            book = json.load(fh)
+        if book.get('background'):
+            book_sprites.add(book['background'])
+        item = book.get('item') or {}
+        if item.get('sprite'):
+            book_sprites.add(item['sprite'])
+        for e in book.get('chrome') or []:
+            for key in ('sprite', 'hoverSprite'):
+                if e.get(key):
+                    book_sprites.add(e[key])
+        for pg in book.get('pages') or []:
+            for e in pg.get('elements') or []:
+                for key in ('sprite', 'hoverSprite'):
+                    if e.get(key):
+                        book_sprites.add(e[key])
+    wanted |= book_sprites
+    wanted = set(x for x in wanted if x and not x.endswith('_'))
+
+    # ---------- 5) 比对磁盘 ----------
+    have, have_names = png_keys(TEX_DIRS)
+    missing = sorted(wanted - have)
+    if missing:
+        problems.append('引用但缺图 %d 张: %s' % (len(missing), ', '.join(missing)))
+
+    keep = set(KEEP_EXTRA)
+    keep |= set(f[:-4] for f in have_names
+                if f.startswith(('arc_fig_', 'arc_btn_', 'arc_man_')) or f == 'arc_manual.png')
+    orphans = sorted(have - wanted - keep)
+    if orphans:
+        warnings.append('孤儿贴图（既没被代码引用、也没被手册引用）%d 张: %s'
+                        % (len(orphans), ', '.join(orphans)))
+
+    # 题面之外的 _def_ 层 = 过期脏数据
+    stale = []
+    for d in TEX_DIRS:
+        if not os.path.isdir(d):
+            continue
+        for f in sorted(os.listdir(d)):
+            stem = os.path.splitext(f)[0]
+            if f.endswith('.png') and '_def_' in stem and stem.startswith('hw_hi_'):
+                if stem not in wanted:
+                    stale.append('%s/%s' % (os.path.basename(d), f))
+            if f.endswith('.png') and stem.startswith('hw_def_'):
+                stale.append('%s/%s' % (os.path.basename(d), f))
+    if stale:
+        problems.append('过期/通用缺陷层必须删掉 %d 张: %s' % (len(stale), ', '.join(stale[:12])))
+
+    # ---------- 6) 部署一致性（按目录分别比） ----------
+    for src_dir, dep_dir in zip(TEX_DIRS, DEPLOY_DIRS):
+        if not os.path.isdir(dep_dir):
+            problems.append('部署目录不存在: ' + dep_dir)
+            continue
+        s = set(f for f in os.listdir(src_dir) if f.endswith('.png'))
+        d = set(f for f in os.listdir(dep_dir) if f.endswith('.png'))
+        only_src = sorted(s - d)
+        only_dep = sorted(d - s)
+        tag = os.path.basename(src_dir)
+        if only_src:
+            problems.append('[%s] 部署缺 %d 张: %s' % (tag, len(only_src), ', '.join(only_src[:12])))
+        if only_dep:
+            problems.append('[%s] 部署多余 %d 张: %s' % (tag, len(only_dep), ', '.join(only_dep[:12])))
+    # 内容级校验：同名文件哈希必须一致（大小写/旧版本漏拷都会被抓住）
+    import hashlib
+    diff_hash = []
+    for src_dir, dep_dir in zip(TEX_DIRS, DEPLOY_DIRS):
+        if not os.path.isdir(dep_dir):
+            continue
+        for f in sorted(os.listdir(src_dir)):
+            if not f.endswith('.png'):
+                continue
+            a = os.path.join(src_dir, f)
+            b = os.path.join(dep_dir, f)
+            if not os.path.exists(b):
+                continue
+            if hashlib.sha256(open(a, 'rb').read()).hexdigest() != \
+               hashlib.sha256(open(b, 'rb').read()).hexdigest():
+                diff_hash.append(os.path.join(os.path.basename(src_dir), f))
+    if diff_hash:
+        problems.append('源码与部署同名贴图内容不一致 %d 张: %s'
+                        % (len(diff_hash), ', '.join(diff_hash[:12])))
+    for f in book_files:
+        a = os.path.join(BOOKS, f)
+        b = os.path.join(DEPLOY_ROOT, 'Books', f)
+        if not os.path.exists(b):
+            problems.append('部署缺手册 ' + f)
+        elif hashlib.sha256(open(a, 'rb').read()).hexdigest() != \
+                hashlib.sha256(open(b, 'rb').read()).hexdigest():
+            problems.append('部署手册与源码不一致 ' + f)
+
+    # ---------- 7) 尺寸与格数 ----------
+    try:
+        from PIL import Image
+        bad_size = []
+        for d in TEX_DIRS:
+            if not os.path.isdir(d):
+                continue
+            for f in sorted(os.listdir(d)):
+                if not f.endswith('.png'):
+                    continue
+                with Image.open(os.path.join(d, f)) as im:
+                    w, h = im.size
+                if f.startswith(('gd_hi_', 'gd_def_', 'hw_hi_', 'hw_def_', 'gd_wear_')):
+                    if (w, h) != (256, 256):
+                        bad_size.append('%s/%s=%dx%d（检视层必须 256x256）'
+                                        % (os.path.basename(d), f, w, h))
+                elif f.startswith('arc_fig_'):
+                    if (w, h) != FIG_SIZE:
+                        bad_size.append('%s/%s=%dx%d（微距图必须 %dx%d）'
+                                        % (os.path.basename(d), f, w, h, FIG_SIZE[0], FIG_SIZE[1]))
+                elif f.startswith(('arc_man_', 'arc_btn_')) or f == 'arc_manual.png':
+                    pass          # 手册底图 / 翻页按钮，不受 16 网格约束
+                elif w % 16 or h % 16:
+                    bad_size.append('%s/%s=%dx%d（不是 16 的整数倍）'
+                                    % (os.path.basename(d), f, w, h))
+        if bad_size:
+            problems.append('尺寸不合规: ' + '; '.join(bad_size))
+    except ImportError:
+        warnings.append('Pillow 不可用，跳过尺寸检查')
+
+    # ---------- 8) 手册版式 ----------
+    page_counts = {}
+    for f in book_files:
+        p, w = bookcheck.check(os.path.join(BOOKS, f))
+        for x in p:
+            problems.append('[%s] %s' % (f, x))
+        for x in w:
+            warnings.append('[%s] %s' % (f, x))
+        with open(os.path.join(BOOKS, f), encoding='utf-8') as fh:
+            page_counts[f] = len((json.load(fh).get('pages') or []))
+
+    # ---------- 9) id 注册重复 ----------
+    literal_ids = re.findall(r'Add\("([a-z0-9_]+)"', blob)
+    dup = set(x for x in literal_ids if literal_ids.count(x) > 1)
+    if dup:
+        problems.append('重复注册的字面 id: %s' % ', '.join(sorted(dup)))
+
+    # ---------- 10) 中文规范 ----------
+    if re.search(r'模块', blob):
+        problems.append('出现"模块"字样（规范要求一律写"模组"）')
+    cn_price = re.findall(r'[^\x00-\x7f][^"\n]{0,12}?\d+\s*[₵块元][^"\n]{0,6}', blob)
+    if cn_price:
+        warnings.append('中文台词里出现数字价格（NPC 台词不应带价），共 %d 处' % len(cn_price))
+
+    # ---------- 11) 对质入口：纯判定 + 唯一提交 ----------
+    # 探针 arcconfront 会反射调用 TryConfront，然后才走真实的 ui.OnConfront()。
+    # 只要 TryConfront 里带了副作用，探针第一次调用就已经把货揭穿、折价、置已对质，
+    # 真实入口反而变成空操作 —— 这就是以前"绿灯"的来源。这里用结构断言把它钉死。
+    tm = re.search(r'internal static bool TryConfront\(GameItem item, bool\[\] picked\)\s*'
+                   r'\{((?:(?!\n        \}).)*)', blob, re.S)
+    if not tm:
+        problems.append('找不到 ArcInspect.TryConfront(GameItem, bool[])（探针反射入口）')
+    else:
+        body = tm.group(1)
+        if re.search(r'Expose\(|OnConfrontSuccess|OnConfrontFailed|ModifyTag|EnableTag|WriteMarks', body):
+            problems.append('TryConfront 里出现副作用调用 —— 探针会自己把货揭穿（假绿灯）')
+    if not re.search(r'internal static ConfrontResult SubmitConfront', blob):
+        problems.append('缺少 SubmitConfront（唯一真实提交入口）')
+    elif blob.count('SubmitConfront(') != 2:
+        problems.append('SubmitConfront 被调用 %d 处（应恰好 1 处真实入口）'
+                        % (blob.count('SubmitConfront(') - 1))
+    if not re.search(r'ArcInspect\.SessionBoundTo', blob):
+        problems.append('对质前没有核对"会话是否绑在这件实例上"')
+
+    # ---------- 输出 ----------
+    print('=' * 64)
+    print('深空电玩 · 静态审计')
+    print('=' * 64)
+    print('源文件 %d 个 | 手册 %d 本 | 贴图 %d 张 | 引用 sprite %d 个（手册引用 %d）'
+          % (len(srcs), len(book_files), len(have), len(wanted), len(book_sprites)))
+    print('硬件题面: %d 个型号 / %d 个检查位 -> %d 张专属缺陷层'
+          % (len(sheets), slot_total, slot_total))
+    for f, n in page_counts.items():
+        print('  %-16s %d 页' % (f, n))
+    print()
+    for sh in sheets:
+        print('  %-10s %-16s %s' % (sh['key'], sh['hi'],
+                                    ' · '.join('%s(%s)' % (s[1], s[0]) for s in sh['slots'])))
+    print()
+    if problems:
+        print('[FAIL] %d 项' % len(problems))
+        for p in problems:
+            print('  x', p)
+    else:
+        print('[PASS] 无阻塞问题')
+    if warnings:
+        print()
+        print('[WARN] %d 项' % len(warnings))
+        for w in warnings:
+            print('  -', w)
+    print()
+    return 1 if problems else 0
+
+
+if __name__ == '__main__':
+    sys.exit(main())

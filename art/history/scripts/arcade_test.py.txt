@@ -1,0 +1,39 @@
+# -*- coding: utf-8 -*-
+"""深空电玩 · 真机测试驱动
+
+复用 ModDevBridge 探针通道，把探针命令包成 python 函数，方便批量跑断言。
+"""
+import json
+import os
+import sys
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+sys.path.insert(0, HERE)
+from mcp_cli import mcp_tool, payload   # noqa: E402
+
+STATE = os.path.join(HERE, 'session_ids.json')
+
+
+def ids():
+    with open(STATE, encoding='utf-8') as f:
+        d = json.load(f)
+    return d['SID'], d['WID']
+
+
+def probe(cmd, timeout=180):
+    sid, wid = ids()
+    r = payload(mcp_tool('call_probe', {'session_id': sid, 'world_id': wid, 'command': cmd},
+                         timeout=timeout))
+    return r
+
+
+def show(label, obj, limit=1400):
+    s = json.dumps(obj, ensure_ascii=False)
+    print('--- %s ---' % label)
+    print(s[:limit] + ('...' if len(s) > limit else ''))
+    return obj
+
+
+if __name__ == '__main__':
+    cmd = ' '.join(sys.argv[1:]) or 'status'
+    show(cmd, probe(cmd))

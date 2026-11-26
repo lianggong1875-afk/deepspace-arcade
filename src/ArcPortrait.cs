@@ -1,0 +1,253 @@
+using System;
+using System.Collections.Generic;
+using HarmonyLib;
+using UnityEngine;
+
+namespace DeepSpaceArcade
+{
+    /// <summary>
+    /// 把「银狼」的四张高清立绘注册进游戏的 SpriteDict，供 StoreClient 使用。
+    ///
+    /// 为什么不能像道具那样直接 SetSpriteAndShapeFromMod：
+    ///   ModLoader 只把 <c>Textures/Items/*.png</c> 强制成 Point 过滤（像素硬边），
+    ///   还会把 <c>Textures/</c> 根目录的图解成 <b>mipChain: true</b>（带 Mipmap）并按默认 Bilinear 采样
+    ///   —— 那正是"银狼立绘糊成毛玻璃"的真机根因。
+    ///   所以四张 sw_*.png 放在 Textures 根目录，这里自己从磁盘**无 Mipmap** 重新解码、
+    ///   设 Point + Clamp，再 Sprite.Create 并控制 PPU 与锚点。
+    ///
+    /// 对齐规范沿用同族美化包（少女当铺高清立绘）的实测均值，**不要按角色改**：
+    ///   图高映射到世界高度 1.54，锚点落在图高的 65.7%，水平 0.5。
+    ///   这样银狼和别的 NPC 一样大、一样高、站同一条柜台线；
+    ///   头顶的护目镜/蝴蝶结不会顶出窗口，腰部正好对齐柜台下沿。
+    ///
+    /// 四张图各自按「自己的高度」算 PPU，所以差分图之间的世界尺寸一致，
+    /// 切表情时人物不会突然跳高或缩水。
+    /// </summary>
+    internal static class ArcPortrait
+    {
+        /// <summary>世界身高（与美化包 2.11 x 1.54 一致）。</summary>
+        internal const float TargetCharacterHeight = 1.54f;
+
+        /// <summary>锚点落在图高的 65.7% 处（美化包 208 张的 pivotY 均值）。</summary>
+        private const float PivotHeightRatio = 0.657f;
+
+        /// <summary>锚点水平 0.5（美化包 pivotX 均值 0.498）。</summary>
+        private const float PivotWidthRatio = 0.5f;
+
+        /// <summary>四态立绘：贴图文件名 == sprite key。</summary>
+        internal static readonly string[] Keys =
+        {
+            ArcSilverWolfLines.SpriteNeutral,
+            ArcSilverWolfLines.SpriteHappy,
+            ArcSilverWolfLines.SpriteSad,
+            ArcSilverWolfLines.SpriteAfraid,
+        };
+
+        private static readonly HashSet<string> _registered = new HashSet<string>();
+
+        /// <summary>热重载准备阶段：只作废标记（此时新实例还没起来）。</summary>
+        internal static void Invalidate()
+        {
+            _registered.Clear();
+        }
+
+        /// <summary>注册四张立绘（可反复调用，内部按 SpriteDict 实际内容判幂等）。</summary>
+        internal static void Register()
+        {
+            int ok = 0;
+            for (int i = 0; i < Keys.Length; i++)
+                if (RegisterSprite(Keys[i], Keys[i])) ok++;
+            ArcLog.Info("silver wolf portraits: " + ok + "/" + Keys.Length + " ready");
+        }
+
+        /// <summary>
+        /// 把 Textures/&lt;textureKey&gt;.png 变成 SpriteDict[&lt;spriteKey&gt;]。
+        ///
+        /// 幂等判断以 **SpriteDict 里实际有没有** 为准，不看自己的集合：
+        /// 游戏在「结束一天 / 载入存档」时会重建 SpriteDict，运行时塞进去的 key 会消失；
+        /// 只信自己的集合就会以为"已注册"，从此不再补 —— 表现就是立绘变回路人脸。
+        /// </summary>
+        internal static bool RegisterSprite(string textureKey, string spriteKey)
+        {
+            if (string.IsNullOrEmpty(textureKey) || string.IsNullOrEmpty(spriteKey)) return false;
+            if (Has(spriteKey) && SpriteIsCrisp(spriteKey))
+            {
+                _registered.Add(spriteKey);
+                return true;
+            }
+            try
+            {
+                LoadedMod mod = ModLoader.Mods.Find(
+                    m => m.Manifest != null && m.Manifest.ID == ArcCore.ModId);
+                if (mod == null)
+                {
+                    ArcLog.Warn("portrait: own LoadedMod not found, skip " + spriteKey);
+                    return false;
+                }
+
+                // ★ 关键：这里**不能**直接拿 mod.Textures[key] 就用。
+                //   冷启动时 ModLoader 用 new Texture2D(2, 2, RGBA32, mipChain: true) 解出来的图
+                //   已经烤进了一整套 Mipmap；只改 filterMode 管不到"用哪一级 mipmap"，
+                //   柜台尺寸下 GPU 照样采样低级 mipmap，像素画糊成毛玻璃。
+                //   EnsureCrispPortraitTexture 检测到 mipmapCount > 1 就按磁盘 PNG 重新无 Mipmap
+                //   解码，并写回 mod.Textures[key]，让下面 Sprite.Create 拿到干净贴图。
+                Texture2D tex = ArcAssets.EnsureCrispPortraitTexture(textureKey);
+                if (tex == null)
+                {
+                    ArcLog.Warn("portrait: texture '" + textureKey + "' not loaded (expect Textures/" + textureKey + ".png)");
+                    return false;
+                }
+
+                // 双保险：Point（像素硬边）+ Clamp（缩放时不循环采样边缘像素）
+                try
+                {
+                    tex.filterMode = FilterMode.Point;
+                    tex.wrapMode = TextureWrapMode.Clamp;
+                    tex.Apply(false, false);
+                }
+                catch (Exception e) { ArcLog.Warn("portrait tex settings failed: " + e.Message); }
+
+                if (tex.mipmapCount > 1)
+                    ArcLog.Error("portrait " + spriteKey + " still has " + tex.mipmapCount
+                                 + " mip levels — it WILL look blurry");
+
+                // PPU 按整图高度算：世界高恒等于 TargetCharacterHeight
+                float ppu = tex.height / TargetCharacterHeight;
+                Vector2 pivot = new Vector2(PivotWidthRatio, PivotHeightRatio);
+
+                Sprite sprite = Sprite.Create(
+                    tex,
+                    new Rect(0f, 0f, tex.width, tex.height),
+                    pivot,
+                    ppu);
+                if (sprite == null)
+                {
+                    ArcLog.Warn("portrait: Sprite.Create returned null for " + spriteKey);
+                    return false;
+                }
+                sprite.name = spriteKey;
+
+                SpriteDict dict = SpriteDict.Instance;
+                if (dict == null || dict.spriteDictionary == null)
+                {
+                    ArcLog.Warn("portrait: SpriteDict not ready, skip " + spriteKey);
+                    return false;
+                }
+                dict.spriteDictionary[spriteKey] = sprite;
+                _registered.Add(spriteKey);
+
+                ArcLog.Info(string.Format(
+                    "portrait registered: {0} ({1}x{2}, mip={3}, filter={4}, wrap={5}, ppu={6:0.##}, pivot=({7:0.###},{8:0.###}), world=({9:0.###}x{10:0.###}))",
+                    spriteKey, tex.width, tex.height, tex.mipmapCount, tex.filterMode, tex.wrapMode,
+                    ppu, pivot.x, pivot.y,
+                    sprite.bounds.size.x, sprite.bounds.size.y));
+                return true;
+            }
+            catch (Exception e)
+            {
+                ArcLog.Error("portrait registration failed: " + spriteKey, e);
+                return false;
+            }
+        }
+
+        /// <summary>
+        /// SpriteDict 里那张立绘是不是"锐利像素画"。
+        /// 旧版本（或冷启动前）注册进去的可能还挂在 mipmap 贴图上，
+        /// 检测到就当作"没注册"，让 RegisterSprite 重新用干净贴图建一次 Sprite。
+        /// </summary>
+        internal static bool SpriteIsCrisp(string spriteKey)
+        {
+            try
+            {
+                SpriteDict dict = SpriteDict.Instance;
+                if (dict == null || dict.spriteDictionary == null) return false;
+                Sprite s;
+                if (!dict.spriteDictionary.TryGetValue(spriteKey, out s) || s == null) return false;
+                return ArcAssets.IsCrisp(s.texture);
+            }
+            catch { return false; }
+        }
+
+        /// <summary>某个 sprite key 是否已经在 SpriteDict 里。</summary>
+        internal static bool Has(string spriteKey)
+        {
+            try
+            {
+                SpriteDict dict = SpriteDict.Instance;
+                if (dict == null || dict.spriteDictionary == null || string.IsNullOrEmpty(spriteKey)) return false;
+                Sprite s;
+                return dict.spriteDictionary.TryGetValue(spriteKey, out s) && s != null;
+            }
+            catch { return false; }
+        }
+
+        /// <summary>取图；不在就现场补注册一次再取（SpriteDict 被重建后的自愈路径）。</summary>
+        internal static Sprite Get(string spriteKey)
+        {
+            try
+            {
+                SpriteDict dict = SpriteDict.Instance;
+                if (dict == null || dict.spriteDictionary == null) return null;
+                Sprite s;
+                if (dict.spriteDictionary.TryGetValue(spriteKey, out s) && s != null) return s;
+                RegisterSprite(spriteKey, spriteKey);
+                if (dict.spriteDictionary.TryGetValue(spriteKey, out s)) return s;
+            }
+            catch (Exception e) { ArcLog.Warn("portrait get failed: " + e.Message); }
+            return null;
+        }
+
+        /// <summary>是不是本模组的立绘 key（高频路径上的快速过滤）。</summary>
+        internal static bool IsOurKey(string key)
+        {
+            if (string.IsNullOrEmpty(key)) return false;
+            if (key.Length < 3 || key[0] != 's' || key[1] != 'w' || key[2] != '_') return false;
+            for (int i = 0; i < Keys.Length; i++)
+                if (Keys[i] == key) return true;
+            return false;
+        }
+    }
+
+    /// <summary>
+    /// 立绘取图兜底。
+    ///
+    /// 原版 SpriteDict.GetSprite 在 key 不存在时会**回退到随机拾荒者立绘**并打警告
+    /// —— 这正是"银狼忽然变成路人脸"的根源（游戏在结束一天 / 载入存档时会重建 SpriteDict，
+    /// 运行时塞进去的 key 会丢）。
+    ///
+    /// 所以这里用 Prefix 接管本模组那几个 key：
+    ///   · key 还在  → 走原方法；
+    ///   · key 丢了  → 现场补注册再返回，绝不回退成路人。
+    /// </summary>
+    [HarmonyPatch(typeof(SpriteDict), "GetSprite")]
+    internal static class ArcSpriteDictGetSpritePatch
+    {
+        private static bool Prefix(string key, ref Sprite __result)
+        {
+            try
+            {
+                if (!ArcPortrait.IsOurKey(key)) return true;
+
+                SpriteDict dict = SpriteDict.Instance;
+                if (dict == null || dict.spriteDictionary == null) return true;
+
+                Sprite s;
+                if (dict.spriteDictionary.TryGetValue(key, out s) && s != null) return true;   // 正常路径
+
+                ArcPortrait.RegisterSprite(key, key);
+                if (dict.spriteDictionary.TryGetValue(key, out s) && s != null)
+                {
+                    __result = s;
+                    ArcLog.Info("portrait self-heal on GetSprite: " + key);
+                    return false;
+                }
+                return true;
+            }
+            catch (Exception e)
+            {
+                ArcLog.Error("SpriteDict.GetSprite prefix failed", e);
+                return true;
+            }
+        }
+    }
+}

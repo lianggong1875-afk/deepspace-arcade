@@ -1,0 +1,142 @@
+# -*- coding: utf-8 -*-
+"""放大镜检视用的高清盘面（256x256）。
+
+思路：AI 只负责"一张方形封面海报"的印刷图案，圆盘外形 / 中心孔 / 全息防伪环 /
+边缘微缩字带 全部由脚本统一叠上去 —— 这样 8 张盘的几何结构完全一致，
+后面的"缺陷图层"才能用同一套坐标覆盖到任意一款上。
+"""
+import os
+import sys
+
+from PIL import Image
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+sys.path.insert(0, HERE)
+from gen_art_ref import edit_with_refs      # noqa: E402
+
+RAW = os.path.join(HERE, '_ai_raw')
+OUT = r'D:\0TavernWeave\probably-stolen\mods\arcade\Textures\Items'
+SHOTS = r'D:\0TavernWeave\probably-stolen\shots'
+BOARD = os.path.join(SHOTS, 'style-board.png')
+
+S = 256
+CX = CY = 128.0
+R_OUT = 122.0        # 盘缘外半径
+R_LABEL = 46.0       # 标签区内半径（中心孔所在）
+R_HOLE = 15.0        # 中心孔
+C_OUTLINE = (41, 34, 52, 255)
+
+SUBJECTS = {
+    'thatgame': ("a Vice-City style sun-soaked neon metropolis at dusk, hot pink and orange skyline, "
+                 "retro sports car silhouette, palm trees, bold graphic shapes",
+                 (255, 96, 140)),
+    'brokenring': ("a colossal shattered golden ring hanging in a dark cathedral void, cracked gold, "
+                   "ember light, gothic ruin, sombre brown and antique gold",
+                   (214, 176, 92)),
+    'blackape': ("a mythic stone monkey warrior wreathed in fire, crimson and cinnabar, "
+                 "golden staff arc, swirling smoke and embers",
+                 (226, 112, 52)),
+    'biohazard': ("a biohazard outbreak in a ruined industrial city, toxic emerald haze, "
+                  "cracked vial glyph, cold deep green dread",
+                  (86, 158, 96)),
+    'wasteland': ("a cell-shaded post-apocalyptic wasteland, cartoon skull, cactus and rifle, "
+                  "dust ochre and acid yellow, heavy black ink outlines",
+                  (208, 168, 62)),
+    'blockcraft': ("a blocky voxel landscape, floating grass islands, turquoise sky and water, "
+                   "tiny square trees, bright saturated primaries",
+                   (110, 190, 130)),
+    'neon2077': ("a cyberpunk megacity at night, violet and cyan neon signage, chrome implants, "
+                 "rain-slick reflections, magenta and electric blue",
+                 (176, 96, 226)),
+    'starfield': ("a deep space starfield with a white and steel-blue exploration starship, "
+                  "distant nebula, cool blue and silver, vast and calm",
+                  (108, 158, 226)),
+}
+
+STYLE = (
+    "Pixel art game packaging key art. Match the exact pixel-art rendering of the attached reference: "
+    "chunky readably-sized pixel blocks, limited palette, strong contrast, crisp hard edges, "
+    "no anti-aliasing, no blur, no photographic detail.\n\n"
+    "Subject of this artwork: "
+)
+
+
+def build_cover(key):
+    subject, _ = SUBJECTS[key]
+    raw_path = os.path.join(RAW, 'cover_' + key + '.png')
+    if not os.path.exists(raw_path):
+        prompt = STYLE + subject + (
+            ".\n\nComposition: FULL-BLEED square illustration filling the entire frame edge to edge, "
+            "no border, no frame, no margin, no vignette.\n"
+            "Absolutely no text, no numbers, no letters, no logos, no watermark, no disc shape, "
+            "no circular border - only the artwork itself."
+        )
+        refs = [BOARD] if os.path.exists(BOARD) else []
+        edit_with_refs(prompt, refs, raw_path, size='1024x1024')
+    im = Image.open(raw_path).convert('RGB')
+    w, h = im.size
+    side = min(w, h)
+    im = im.crop(((w - side) // 2, (h - side) // 2, (w - side) // 2 + side, (h - side) // 2 + side))
+    return im.resize((S, S), Image.LANCZOS)
+
+
+def discify(cover, tint):
+    """方形封面 → 圆盘：外缘描边 + 内圈标签环 + 中心孔 + 高光弧。"""
+    out = Image.new('RGBA', (S, S), (0, 0, 0, 0))
+    mask = Image.new('L', (S, S), 0)
+    mp = mask.load()
+    for y in range(S):
+        for x in range(S):
+            d = ((x + 0.5 - CX) ** 2 + (y + 0.5 - CY) ** 2) ** 0.5
+            if d <= R_OUT:
+                mp[x, y] = 255
+    out.paste(cover.convert('RGBA'), (0, 0), mask)
+
+    px = out.load()
+    import math
+    for y in range(S):
+        for x in range(S):
+            d = math.hypot(x + 0.5 - CX, y + 0.5 - CY)
+            if d > R_OUT + 0.5:
+                continue
+            ang = math.atan2(y + 0.5 - CY, x + 0.5 - CX)
+            if d >= R_OUT - 1.6:                       # 盘缘描边
+                px[x, y] = C_OUTLINE
+            elif d <= R_HOLE + 1.0:                    # 中心孔
+                px[x, y] = C_OUTLINE
+            elif R_LABEL <= d <= R_LABEL + 1.6:        # 标签区内外分界
+                px[x, y] = C_OUTLINE
+            # 左上高光弧
+            if R_OUT - 9 < d < R_OUT - 3 and -2.75 < ang < -2.05:
+                r, g, b, a = px[x, y]
+                px[x, y] = (min(255, r + 70), min(255, g + 70), min(255, b + 70), a)
+    # 中心孔内部挖空
+    for y in range(int(CY - R_HOLE) - 1, int(CY + R_HOLE) + 2):
+        for x in range(int(CX - R_HOLE) - 1, int(CX + R_HOLE) + 2):
+            if math.hypot(x + 0.5 - CX, y + 0.5 - CY) <= R_HOLE:
+                px[x, y] = (0, 0, 0, 0)
+    return out
+
+
+if __name__ == '__main__':
+    keys = sys.argv[1:] or list(SUBJECTS.keys())
+    made = []
+    for k in keys:
+        try:
+            cover = build_cover(k)
+            d = discify(cover, SUBJECTS[k][1])
+            path = os.path.join(OUT, 'gd_hi_' + k + '.png')
+            d.save(path)
+            made.append((k, d))
+            print('[ok]', path)
+        except Exception as e:
+            print('[FAIL]', k, e)
+    if made:
+        Z = 2
+        sheet = Image.new('RGBA', (S * Z * 4 + 50, S * Z * 2 + 60), (30, 28, 38, 255))
+        for i, (k, im) in enumerate(made):
+            bg = Image.new('RGBA', (S * Z, S * Z), (78, 74, 94, 255))
+            bg.alpha_composite(im.resize((S * Z, S * Z), Image.LANCZOS))
+            sheet.alpha_composite(bg, (10 + (i % 4) * (S * Z + 10), 10 + (i // 4) * (S * Z + 10)))
+        sheet.save(os.path.join(SHOTS, 'hi-discs.png'))
+        print('preview -> shots/hi-discs.png')

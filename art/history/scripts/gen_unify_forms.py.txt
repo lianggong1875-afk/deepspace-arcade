@@ -1,0 +1,128 @@
+# -*- coding: utf-8 -*-
+"""把三种形态统一到同一条派生链上。
+
+母版只有一份：`gd_hi_<key>.png`（256x256，封面包 + 盘化 + 工业结构层）。
+派生：
+  gd_face_<key>   32x32  （柜台平放，2x2）
+  gd_box_up_<key> 16x32  （盒装竖放，1x2，封面区取同一张图）
+不再各自 AI 生成 —— 三套不同源的图放在一起，玩家一眼就能看出"这不是同一张盘"。
+"""
+import os
+
+from PIL import Image, ImageDraw
+
+D = r'D:\0TavernWeave\probably-stolen\mods\arcade\Textures\Items'
+SH = r'D:\0TavernWeave\probably-stolen\shots'
+
+TITLES = ['thatgame', 'brokenring', 'blackape', 'biohazard',
+          'wasteland', 'blockcraft', 'neon2077', 'starfield']
+
+C_OUTLINE = (41, 34, 52, 255)
+C_SHELL = (95, 104, 104, 255)
+C_SHELL_HI = (152, 164, 152, 255)
+C_SHELL_LO = (62, 68, 70, 255)
+
+
+def load_hi(k):
+    return Image.open(os.path.join(D, 'gd_hi_' + k + '.png')).convert('RGBA')
+
+
+def crop_disc(im, margin_ratio=0.02):
+    """把 256x256 盘面裁到内容边界（去透明边），便于等比压缩。"""
+    bbox = im.split()[3].getbbox()
+    if bbox:
+        im = im.crop(bbox)
+    return im
+
+
+def make_face(hi, size=32):
+    disc = crop_disc(hi)
+    tiny = disc.resize((size, size), Image.LANCZOS)
+    # alpha 硬化，避免游戏里边缘发灰
+    px = tiny.load()
+    for y in range(size):
+        for x in range(size):
+            r, g, b, a = px[x, y]
+            px[x, y] = (r, g, b, 255 if a >= 110 else 0)
+    # 描边（外缘一圈，像素风的硬边）
+    add = []
+    for y in range(size):
+        for x in range(size):
+            if px[x, y][3] > 40:
+                continue
+            for dx, dy in ((1, 0), (-1, 0), (0, 1), (0, -1)):
+                nx, ny = x + dx, y + dy
+                if 0 <= nx < size and 0 <= ny < size and px[nx, ny][3] > 140:
+                    add.append((x, y))
+                    break
+    for x, y in add:
+        px[x, y] = C_OUTLINE
+    return tiny
+
+
+def make_box_up(hi, w=16, h=32):
+    """盒装竖放：盒框尽量窄，把面积让给封面，保证能认出是哪款。"""
+    im = Image.new('RGBA', (w, h), (0, 0, 0, 0))
+    px = im.load()
+    # 盒体（1px 透明边 + 深色盒框）
+    for y in range(1, h - 1):
+        for x in range(1, w - 1):
+            px[x, y] = C_SHELL
+    # 封面区：左右各 1px 盒边，上下各 2px
+    cx0, cx1 = 2, w - 3
+    cy0, cy1 = 3, h - 4
+    cw, ch = cx1 - cx0 + 1, cy1 - cy0 + 1
+    disc = crop_disc(hi)
+    # 封面按 cover 填满（方形图塞进竖矩形，取中心正方再拉高会更糊，直接整幅缩放）
+    small = disc.resize((cw, ch), Image.LANCZOS)
+    im.paste(small, (cx0, cy0))
+    # 盒框高光与描边
+    for y in range(1, h - 1):
+        px[1, y] = C_SHELL_HI
+        px[w - 2, y] = C_SHELL_LO
+    for x in range(1, w - 1):
+        px[x, 1] = C_SHELL_LO
+        px[x, h - 2] = C_SHELL_LO
+    for y in range(1, h - 1):
+        px[0, y] = C_OUTLINE
+        px[w - 1, y] = C_OUTLINE
+    for x in range(1, w - 1):
+        px[x, 0] = C_OUTLINE
+        px[x, h - 1] = C_OUTLINE
+    return im
+
+
+def build():
+    faces, boxes = {}, {}
+    for k in TITLES:
+        hi = load_hi(k)
+        f = make_face(hi)
+        f.save(os.path.join(D, 'gd_face_' + k + '.png'))
+        faces[k] = f
+        b = make_box_up(hi)
+        b.save(os.path.join(D, 'gd_box_up_' + k + '.png'))
+        boxes[k] = b
+        print('  %-11s face 32x32  box 16x32' % k)
+
+    # ---- 一致性对照图 ----
+    Z = 6
+    cw, chh = 200, 250
+    sheet = Image.new('RGBA', (cw * len(TITLES), chh + 30), (30, 28, 38, 255))
+    from PIL import ImageFont
+    dr = ImageDraw.Draw(sheet)
+    fnt = ImageFont.truetype('C:\\Windows\\Fonts\\msyhbd.ttc', 15)
+    for i, k in enumerate(TITLES):
+        x = i * cw + 10
+        f = faces[k].resize((32 * Z, 32 * Z), Image.NEAREST)
+        b = boxes[k].resize((16 * Z, 32 * Z), Image.NEAREST)
+        hi = load_hi(k).resize((96, 96), Image.LANCZOS)
+        sheet.alpha_composite(f, (x, 10))
+        sheet.alpha_composite(b, (x + 120, 10))
+        sheet.alpha_composite(hi, (x + 40, 150))
+        dr.text((x + 4, chh - 4), k, font=fnt, fill=(238, 235, 246, 255))
+    sheet.save(os.path.join(SH, 'consistency-fixed.png'))
+    print('preview -> shots/consistency-fixed.png')
+
+
+if __name__ == '__main__':
+    build()

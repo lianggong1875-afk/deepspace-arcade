@@ -1,0 +1,97 @@
+# -*- coding: utf-8 -*-
+"""场景 3：电话簿 7699「银狼」加密专线（03_sw_phone_7699.png）
+
+断言：
+  · 电话簿里有 7699，显示名「银狼」，ShownInPhoneBook == true
+  · 拨通后出现 4 个补给包订购选项（刻录 / 装机硬件 / 整备工具 / 台式刻录设备）
+  · 下单后：7699 进入 2 天冷却，且次日队列里新增 arc_silverwolf_delivery
+"""
+import json
+import os
+import sys
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+sys.path.insert(0, HERE)
+import live                                     # noqa: E402
+from live import probe, shot, collect, step     # noqa: E402
+
+RESULT = {}
+
+
+def main():
+    probe("patchitem")
+    probe("safe")
+    probe("closeall")
+    if (probe("status") or {}).get("current"):
+        probe("dismiss")
+        live.wait(2.6)
+    probe("closeall")
+    # 把冷却清掉，保证这一轮从"可下单"状态开始
+    print("[0] 冷却清理:", json.dumps(probe("phoneheal"), ensure_ascii=False)[:200])
+
+    print("[1] 打开电话簿")
+    ph = probe("phone")
+    entries = ph.get("entries") or []
+    sel = [e for e in entries if e.get("number") == 7699]
+    print("    电话簿条目数 =", len(entries), "| 7699 =", json.dumps(sel, ensure_ascii=False)[:300])
+    RESULT["book"] = {"count": len(entries), "entry7699": sel}
+    step("电话簿里有 7699", bool(sel), [e.get("number") for e in entries])
+    if sel:
+        step("7699 显示名为「银狼」", sel[0].get("name") == "银狼", sel[0].get("name"))
+        step("7699 在电话簿里可见（ShownInPhoneBook）", sel[0].get("shownInBook") is True, sel[0].get("shownInBook"))
+
+    print("[2] 拨通 7699")
+    c = probe("call 7699")
+    print("    call ->", json.dumps({k: c.get(k) for k in ("ok", "quick", "phone")}, ensure_ascii=False)[:400])
+    live.wait(0.8)
+    pd = probe("phonechoices")
+    print("    电话对话 ->", json.dumps(pd, ensure_ascii=False)[:400])
+
+    # 问候语 → 订货中枢
+    for _ in range(4):
+        if pd.get("isChoice"):
+            break
+        probe("phonetick")
+        live.wait(0.6)
+        pd = probe("phonechoices")
+    opts = [x.get("text") for x in (pd.get("choices") or [])]
+    print("[3] 订购选项:", json.dumps(opts, ensure_ascii=False))
+    RESULT["options"] = opts
+    step("出现 4 个补给包选项 + 挂断", len(opts) >= 4, opts)
+    if len(opts) >= 4:
+        step("含刻录补给包", any("刻录" in (o or "") for o in opts), opts)
+        step("含装机硬件包", any("硬件" in (o or "") or "装机" in (o or "") for o in opts), opts)
+        step("含整备工具包", any("整备" in (o or "") for o in opts), opts)
+        step("含台式刻录设备包", any("刻录设备" in (o or "") or "设备" in (o or "") for o in opts), opts)
+
+    # 抓一张"选项摆好了"的电话界面
+    live.wait(0.4)
+    rec = shot("03_sw_phone_7699", frames=8)
+    RESULT["shot"] = rec
+
+    print("[4] 下单：选第 1 个选项（刻录补给包）")
+    before_future = (probe("status") or {}).get("future") or []
+    r = probe("phonechoice 0")
+    print("    order ->", json.dumps(r, ensure_ascii=False)[:400])
+    live.wait(1.0)
+    st = probe("swstate")
+    after_future = (probe("status") or {}).get("future") or []
+    print("[5] 订单后：phone7699 =", json.dumps(st.get("phone7699"), ensure_ascii=False)[:300])
+    print("    次日队列:", json.dumps(after_future, ensure_ascii=False),
+          "| 下单前:", json.dumps(before_future, ensure_ascii=False))
+    ph2 = st.get("phone7699") or {}
+    RESULT["after_order"] = {"phone": ph2, "future": after_future, "raw": st.get("raw")}
+    step("7699 进入冷却（2 天）", ph2.get("state") == "Cooldown" and (ph2.get("cooldown") or 0) >= 1, ph2)
+    step("次日队列新增 arc_silverwolf_delivery",
+         any("arc_silverwolf_delivery" in (f or "") for f in after_future), after_future)
+    step("待发货标记已置位", "sw_pack_pending" in (st.get("raw") or ""), st.get("raw"))
+
+    probe("phoneclose")
+    probe("closeall")
+    with open(os.path.join(HERE, "result_s3.json"), "w", encoding="utf-8") as fh:
+        json.dump(RESULT, fh, ensure_ascii=False, indent=1)
+    print("done")
+
+
+if __name__ == "__main__":
+    main()

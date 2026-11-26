@@ -1,0 +1,389 @@
+using System;
+using System.Collections.Generic;
+using HarmonyLib;
+using UnityEngine;
+
+namespace DeepSpaceArcade
+{
+    /// <summary>
+    /// 物品注册表自愈。
+    ///
+    /// 为什么必须有它（真机踩出来的、代价最大的一条）：
+    ///   `ModItemDirectory`（= <c>DirectoryMaster</c> 里那个 ItemDirectory）是**引擎侧对象**，
+    ///   它的字典只在 `InitDirectory()` 里发一次 `ModHook.OnModItemDirectoryInit`。
+    ///   热重载换掉程序集之后，只要引擎那边把目录重建/重扫一次，
+    ///   我们先前 Add 进去的工厂就**不在了** —— 于是：
+    ///     · `DirectoryMaster.Item("gd_blank")` 不再走我们的工厂，返回一个**空白占位物品**
+    ///       （name 为空、贴图是 "Items/itematlas:unknown" 的紫色问号、价格为 0）；
+    ///     · 银狼供货照旧"上货成功"，柜台上却是一排问号；
+    ///     · 这不是贴图缺失，是**目录注册丢了**，只看贴图字典会一路查到死。
+    ///
+    /// 所以这里做一件很便宜的事：每 2 秒看一眼自己的代表 id 还在不在，
+    /// 不在就把全部条目重新注册一遍。开销是一次字典查找，收益是"热重载后永远自愈"。
+    /// </summary>
+    internal static class ArcRegistry
+    {
+        /// <summary>代表 id：覆盖光盘 / 耗材 / 硬件 / 机器 / 维修零件五类，任一丢失即判定目录失效。</summary>
+        private static readonly string[] ProbeIds =
+        {
+            ArcDiscs.IdBlank,
+            ArcRefurbish.IdRefurbKit,
+            "hw_console",
+            ArcMachines.IdBurner,
+            ArcRepair.IdPart,
+        };
+
+        private const float CheckIntervalSeconds = 2f;
+
+        private static float _nextCheck;
+        private static int _healCount;
+
+        /// <summary>
+        /// 本模组自己的物品工厂表（id → 工厂）。
+        ///
+        /// 这是整个模组**最权威**的一份注册：不管引擎的目录表被重建、被清空、被拒收，
+        /// 只要这份表还在，物品就一定造得出来（见 <see cref="ArcItemFactoryPatch"/>）。
+        /// 引擎那次 Add 只是顺手，成功与否都不影响功能。
+        /// </summary>
+        internal static readonly Dictionary<string, Func<GameItem>> Factories =
+            new Dictionary<string, Func<GameItem>>();
+
+        /// <summary>登记一个物品工厂：既记进自己的表，也顺手塞进引擎目录（失败不影响功能）。</summary>
+        internal static void Add(ItemDirectory dir, string id, Func<GameItem> factory)
+        {
+            if (string.IsNullOrEmpty(id) || factory == null) return;
+            Factories[id] = factory;
+            try
+            {
+                if (dir == null) return;
+                dir.Remove(id);
+                dir.Add(id, factory);
+            }
+            catch (Exception e)
+            {
+                ArcLog.Warn("registry add to engine directory failed (" + id + "): " + e.Message);
+            }
+        }
+
+        /// <summary>本模组是否拥有这个 id。</summary>
+        internal static bool IsOurs(string id)
+        {
+            return !string.IsNullOrEmpty(id) && Factories.ContainsKey(id);
+        }
+
+        /// <summary>用我们自己的工厂造一件（取不到返回 null）。</summary>
+        internal static GameItem Build(string id)
+        {
+            Func<GameItem> f;
+            if (string.IsNullOrEmpty(id) || !Factories.TryGetValue(id, out f) || f == null) return null;
+            try { return f(); }
+            catch (Exception e)
+            {
+                ArcLog.Error("registry build failed: " + id, e);
+                return null;
+            }
+        }
+
+        /// <summary>目录里是否已经缺少我们的条目。</summary>
+        internal static bool Missing()        {
+            try
+            {
+                for (int i = 0; i < ProbeIds.Length; i++)
+                {
+                    string id = ProbeIds[i];
+                    if (string.IsNullOrEmpty(id)) continue;
+                    if (!DirectoryMaster.Has<GameItem>(id)) return true;
+                }
+            }
+            catch (Exception e)
+            {
+                ArcWarnOnce("registry probe failed: " + e.Message);
+                return false;
+            }
+            return false;
+        }
+
+        /// <summary>每帧心跳（由 ArcTickPatch 代跑，内部自己限频到 2 秒一次）。</summary>
+        internal static void KeepAlive()
+        {
+            if (Time.time < _nextCheck) return;
+            _nextCheck = Time.time + CheckIntervalSeconds;
+            if (!Missing()) return;
+            ReRegister("heartbeat");
+        }
+
+        /// <summary>立刻补一次（热重载激活 / 读档后调用，不等心跳）。</summary>
+        internal static void ForceNow(string reason)
+        {
+            _nextCheck = Time.time + CheckIntervalSeconds;
+            if (!Missing()) return;
+            ReRegister(reason);
+        }
+
+        /// <summary>
+        /// 把各模块的物品条目重新塞进**当前场景里所有** <see cref="ModItemDirectory"/> 实例，
+        /// 以及 <see cref="DirectoryMaster"/> 真正登记过的那几个目录实例。
+        ///
+        /// 为什么两个来源都要写：
+        ///   `DirectoryMaster.AddDirectory` 对**同一类型**只收第一个 —— 换场景/热重载后
+        ///   新出现的 ModItemDirectory 会被拒绝登记（连 InitDirectory 都不会跑），
+        ///   于是"往场景里找到的那个目录加条目"等于写进黑洞；
+        ///   而 `DirectoryMaster.Create` 遍历的恰恰是**登记列表里那些**（哪怕宿主对象已销毁，
+        ///   C# 侧对象仍在、加进去照样生效）。
+        /// 两个来源都补一遍，"目录到底是谁"这个问题就再也咬不到我们。
+        /// </summary>
+        internal static void ReRegister(string reason)
+        {
+            int sceneDirs = 0, regDirs = 0;
+            bool spawned = false;
+            try
+            {
+                ModItemDirectory[] found = null;
+                try { found = UnityEngine.Object.FindObjectsOfType<ModItemDirectory>(true); }
+                catch { found = UnityEngine.Object.FindObjectsOfType<ModItemDirectory>(); }
+                if (found != null)
+                {
+                    for (int i = 0; i < found.Length; i++)
+                    {
+                        if (found[i] == null) continue;
+                        // 关键一步：场景里这个目录可能**根本没被 DirectoryMaster 收编**
+                        // （AddDirectory 是按类型去重的，先来后到；换场景/热重载后新实例会被拒绝）。
+                        // 没被收编时往里 Add 等于写进黑洞，所以先试着把它登记进目录表。
+                        bool newlyRegistered = false;
+                        try { newlyRegistered = DirectoryMaster.AddDirectory<GameItem>(found[i]); }
+                        catch { }
+                        if (AddTo(found[i])) sceneDirs++;
+                        if (newlyRegistered) ArcLog.Info("registry: registered a live ModItemDirectory into DirectoryMaster");
+                    }
+                }
+
+                System.Collections.Generic.List<ItemDirectory> registered = RegisteredItemDirectories();
+                for (int i = 0; i < registered.Count; i++)
+                {
+                    if (registered[i] == null) continue;
+                    if (AddTo(registered[i])) regDirs++;
+                }
+
+                // 兜底：场景里一个目录都没有时，才自己造一个（绝不重复造：那会把场景刷成一片空对象）
+                if (sceneDirs == 0 && !DirectoryMaster.Has<GameItem>(ArcDiscs.IdBlank))
+                {
+                    ModItemDirectory fresh = SpawnDirectory();
+                    if (fresh != null)
+                    {
+                        try { DirectoryMaster.AddDirectory<GameItem>(fresh); } catch { }
+                        AddTo(fresh);
+                        spawned = true;
+                    }
+                }
+                else
+                {
+                    CleanupSpawned();
+                }
+
+                ArcPortrait.Register();
+                _healCount++;
+                ArcLog.Info("registry self-heal #" + _healCount + " (" + reason
+                            + ", sceneDirs=" + sceneDirs + ", registeredDirs=" + regDirs
+                            + ", spawned=" + spawned + ", hasItemNow=" + HasProbeItem() + ")");
+            }
+            catch (Exception e)
+            {
+                ArcLog.Error("registry re-register failed", e);
+            }
+        }
+
+        private static bool HasProbeItem()
+        {
+            try { return DirectoryMaster.Has<GameItem>(ArcDiscs.IdBlank); } catch { return false; }
+        }
+
+        /// <summary>造一个干净的物品目录宿主，让引擎把它收编进 DirectoryMaster。</summary>
+        private static ModItemDirectory _spawned;
+
+        private static ModItemDirectory SpawnDirectory()
+        {
+            try
+            {
+                if (_spawned != null) return _spawned;
+                GameObject go = new GameObject("ArcadeRegistryDirectory");
+                UnityEngine.Object.DontDestroyOnLoad(go);
+                _spawned = go.AddComponent<ModItemDirectory>();
+                if (_spawned == null)
+                {
+                    UnityEngine.Object.Destroy(go);
+                    return null;
+                }
+                return _spawned;
+            }
+            catch (Exception e)
+            {
+                ArcLog.Warn("registry: spawn directory failed: " + e.Message);
+                return null;
+            }
+        }
+
+        /// <summary>把之前调试期多造出来的目录宿主收掉（只留自己记着的那一个）。</summary>
+        private static void CleanupSpawned()
+        {
+            try
+            {
+                ModItemDirectory[] all = UnityEngine.Object.FindObjectsOfType<ModItemDirectory>(true);
+                if (all == null || all.Length == 0) return;
+                int kept = 0;
+                for (int i = 0; i < all.Length; i++)
+                {
+                    ModItemDirectory d = all[i];
+                    if (d == null || d.gameObject.name != "ArcadeRegistryDirectory") continue;
+                    if (ReferenceEquals(d, _spawned) && kept == 0) { kept = 1; continue; }
+                    UnityEngine.Object.Destroy(d.gameObject);
+                }
+            }
+            catch { }
+        }
+
+        private static bool AddTo(ItemDirectory dir)
+        {
+            // 注意：这里**不能用 dir == null**！
+            // DirectoryMaster 里登记的那些目录组件在换场景 / 热重载后大多是"已销毁但还在册"的实例，
+            // UnityEngine.Object 的 == 重载会把它们判成 null，于是正好跳过最该补的那一个。
+            if (ReferenceEquals(dir, null)) return false;
+            try
+            {
+                ArcDiscs.RegisterEntries(dir);
+                ArcHardware.RegisterEntries(dir);
+                ArcMachines.RegisterEntries(dir);
+                ArcStorage.RegisterEntries(dir);
+                ArcRefurbish.RegisterEntries(dir);
+                ArcRepair.RegisterEntries(dir);
+                return true;
+            }
+            catch (Exception e)
+            {
+                ArcLog.Warn("registry add to dir failed: " + e.Message);
+                return false;
+            }
+        }
+
+        /// <summary>
+        /// 读 `DirectoryMaster.singletonInstance`（private static Dictionary&lt;Type, List&lt;object&gt;&gt;），
+        /// 取出真正登记在册的 GameItem 目录实例。
+        /// </summary>
+        internal static System.Collections.Generic.List<ItemDirectory> RegisteredItemDirectories()
+        {
+            var result = new System.Collections.Generic.List<ItemDirectory>();
+            try
+            {
+                System.Reflection.FieldInfo f = typeof(DirectoryMaster).GetField(
+                    "singletonInstance",
+                    System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Static);
+                object dictObj = f == null ? null : f.GetValue(null);
+                if (dictObj == null) return result;
+
+                System.Collections.IDictionary dict = dictObj as System.Collections.IDictionary;
+                if (dict == null) return result;
+
+                foreach (System.Collections.DictionaryEntry entry in dict)
+                {
+                    Type key = entry.Key as Type;
+                    if (key == null || key != typeof(GameItem)) continue;
+                    System.Collections.IEnumerable inner = entry.Value as System.Collections.IEnumerable;
+                    if (inner == null) continue;
+                    foreach (object o in inner)
+                    {
+                        ItemDirectory d = o as ItemDirectory;
+                        // 同理：已销毁的目录组件才是 DirectoryMaster 真正还会遍历的那些，必须收下
+                        if (!ReferenceEquals(d, null)) result.Add(d);
+                    }
+                }
+            }
+            catch (Exception e)
+            {
+                ArcLog.Warn("registry: read DirectoryMaster failed: " + e.Message);
+            }
+            return result;
+        }
+
+        /// <summary>已经自愈过几次（探针可读）。</summary>
+        internal static int HealCount { get { return _healCount; } }
+
+        private static string _lastWarn;
+        private static void ArcWarnOnce(string msg)
+        {
+            if (msg == _lastWarn) return;
+            _lastWarn = msg;
+            ArcLog.Warn(msg);
+        }
+    }
+
+    /// <summary>
+    /// 物品生成本身的兜底接管。
+    ///
+    /// `DirectoryMaster.Item(id)` 的流程是：查目录表 → 查到就跑工厂 → 查不到就**打一条警告
+    /// 并返回一个空白占位物品**（名字空、紫色问号贴图、价格 0）。
+    /// 热重载之后目录表并不总是还能找到我们（引擎那边是"按类型只收第一个 + InitDirectory 只发一次"，
+    /// 换实例/换场景时非常容易掉），于是柜台上就出现一排问号，功能看着像坏了但其实物品根本没被造出来。
+    ///
+    /// 所以这里给 `DirectoryMaster.Item` 加后置：只要 id 是本模组的，而引擎给出的结果
+    /// 不是我们的东西（空白占位 / 别的来源），就**用我们自己的工厂造一件**顶上，
+    /// 并把引擎原本会做的收尾（归属、唯一 id、许可证回调）照做一遍。
+    /// 这样"能不能造出电玩物品"就不再依赖引擎目录表的健康状态。
+    /// </summary>
+    // ★ 必须显式指定参数类型：DirectoryMaster.Item **有两个同名方法**
+    //     public static GameItem Item(string identifier, bool isOwned = true)
+    //     public static GameItem Item<K>(K identifier) where K : Enum      ← 泛型重载
+    //   只写 [HarmonyPatch(typeof(DirectoryMaster), "Item")] 会让 Harmony 解析目标时抛
+    //   HarmonyException: Ambiguous match ... AmbiguousMatchException，
+    //   整个 Harmony.PatchAll 失败 → 模组 Init 一个都不会跑 → 游戏里"模组没加载"。
+    //   （真机 Player.log 实证：Error: AmbiguousMatchException (Harmony patching or Init)）
+    [HarmonyPatch(typeof(DirectoryMaster), "Item", new Type[] { typeof(string), typeof(bool) })]
+    internal static class ArcItemFactoryPatch
+    {
+        private static void Postfix(string identifier, bool isOwned, ref GameItem __result)
+        {
+            try
+            {
+                if (string.IsNullOrEmpty(identifier)) return;
+                if (!ArcRegistry.IsOurs(identifier)) return;
+
+                // 引擎已经造对了（正常路径）就不插手
+                if (__result != null && __result.useSpriteFromMod
+                    && __result.spriteAtlasPath == ArcCore.ModId) return;
+
+                // 用**宿主原有材料图**做开发占位的物品（维修零件就是这一类）不是 mod 贴图，
+                // 单看 atlas 会把它误判成"引擎返回的空白占位"。私有标记才是权威：
+                // 有它就说明这件确实是我们的工厂造出来的，不再重造第二件。
+                try { if (__result != null && __result.IsTag(ArcRepairPolicy.TagModItem)) return; }
+                catch { }
+
+                GameItem mine = ArcRegistry.Build(identifier);
+                if (mine == null) return;
+
+                try { mine.identifier = identifier; }
+                catch { }
+                try { mine.identifierName = TagSystem.StringToDisplayString(identifier); }
+                catch { }
+
+                // 复刻 DirectoryMaster.Item 的收尾
+                try { GeneralHelper.SetItemOwned(mine, isOwned); } catch { }
+                try
+                {
+                    if (mine.uniqueId == 0 && PlayerStore.Instance != null)
+                        mine.uniqueId = PlayerStore.Instance.GetUniqueID();
+                }
+                catch { }
+                try { PermitHelper.OnNewItemCreated(mine); } catch { }
+
+                // 引擎那个空白占位物品不能留（留着就是内存里的垃圾 + 可能被摆上柜台）
+                if (__result != null && !ReferenceEquals(__result, mine))
+                {
+                    try { __result.Destroy(); } catch { }
+                }
+                __result = mine;
+            }
+            catch (Exception e)
+            {
+                ArcLog.Error("arcade item factory fallback failed: " + identifier, e);
+            }
+        }
+    }
+}

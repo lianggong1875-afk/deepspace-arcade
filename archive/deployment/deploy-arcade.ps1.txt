@@ -1,0 +1,85 @@
+#Requires -Version 5.1
+<#
+    deploy-arcade.ps1 - build DeepSpaceArcade and mirror it into the game's Mods folder.
+
+    Deliberately strict: after copying it re-lists both trees and fails if any png /
+    book / dll differs, so "copied" is never mistaken for "deployed".
+    Pure ASCII on purpose (Windows PowerShell 5.1 decodes BOM-less files as ANSI).
+#>
+[CmdletBinding()]
+param(
+    [string]$Src = "D:\0TavernWeave\probably-stolen\mods\arcade",
+    [string]$Deploy = "D:\steam\steamapps\common\Probably Stolen\Mods\DeepSpaceArcade",
+    [switch]$SkipBuild
+)
+
+$ErrorActionPreference = 'Stop'
+function Fail($m) { Write-Host "FAIL: $m" -ForegroundColor Red; exit 1 }
+
+# Folders that are mirrored 1:1. 'Textures' itself is included because the high-res
+# portrait PNGs (sw_*.png) live at the Textures root, not under Items/Paper.
+$mirrorDirs = @('Textures', 'Textures\Items', 'Textures\Paper', 'Books')
+
+if (-not $SkipBuild) {
+    & powershell.exe -NoProfile -ExecutionPolicy Bypass -File "D:\0TavernWeave\probably-stolen\build.ps1" `
+        -Name DeepSpaceArcade -Source (Join-Path $Src 'src') `
+        -OutDir "D:\0TavernWeave\probably-stolen\build\arcade"
+    if ($LASTEXITCODE -ne 0) { Fail "build failed" }
+    Copy-Item "D:\0TavernWeave\probably-stolen\build\arcade\DeepSpaceArcade.dll" `
+        (Join-Path $Src 'DeepSpaceArcade.dll') -Force
+}
+
+foreach ($sub in $mirrorDirs) {
+    $s = Join-Path $Src $sub
+    $d = Join-Path $Deploy $sub
+    if (-not (Test-Path $d)) { New-Item -ItemType Directory -Force -Path $d | Out-Null }
+    Get-ChildItem $s -File | ForEach-Object { Copy-Item $_.FullName (Join-Path $d $_.Name) -Force }
+    # mirror: drop deployed files that no longer exist in the source tree
+    $names = @{}
+    Get-ChildItem $s -File | ForEach-Object { $names[$_.Name] = $true }
+    Get-ChildItem $d -File | ForEach-Object {
+        if (-not $names.ContainsKey($_.Name)) {
+            Write-Host ("  mirror-remove " + $sub + "\" + $_.Name)
+            Remove-Item $_.FullName -Force
+        }
+    }
+}
+Copy-Item (Join-Path $Src 'manifest.xml') (Join-Path $Deploy 'manifest.xml') -Force
+Copy-Item (Join-Path $Src 'DeepSpaceArcade.dll') (Join-Path $Deploy 'DeepSpaceArcade.dll') -Force
+
+# ---- verify at the byte level, not by exit code ----
+function Hash($p) { (Get-FileHash $p -Algorithm SHA256).Hash }
+$bad = @()
+foreach ($sub in $mirrorDirs) {
+    $s = Join-Path $Src $sub
+    $d = Join-Path $Deploy $sub
+    Get-ChildItem $s -File | ForEach-Object {
+        $t = Join-Path $d $_.Name
+        if (-not (Test-Path $t)) { $bad += "missing $sub\$($_.Name)"; return }
+        if ((Hash $_.FullName) -ne (Hash $t)) { $bad += "differs $sub\$($_.Name)" }
+    }
+    $srcNames = @{}
+    Get-ChildItem $s -File | ForEach-Object { $srcNames[$_.Name] = $true }
+    Get-ChildItem $d -File | ForEach-Object {
+        if (-not $srcNames.ContainsKey($_.Name)) { $bad += "extra $sub\$($_.Name)" }
+    }
+}
+if ((Hash (Join-Path $Src 'manifest.xml')) -ne (Hash (Join-Path $Deploy 'manifest.xml'))) {
+    $bad += 'manifest differs'
+}
+if ((Hash (Join-Path $Src 'DeepSpaceArcade.dll')) -ne (Hash (Join-Path $Deploy 'DeepSpaceArcade.dll'))) {
+    $bad += 'dll differs'
+}
+if ($bad.Count -gt 0) {
+    Write-Host "VERIFY FAILED:" -ForegroundColor Red
+    $bad | ForEach-Object { Write-Host "  x $_" }
+    exit 1
+}
+$items = (Get-ChildItem (Join-Path $Deploy 'Textures\Items') -File).Count
+$paper = (Get-ChildItem (Join-Path $Deploy 'Textures\Paper') -File).Count
+$books = (Get-ChildItem (Join-Path $Deploy 'Books') -File).Count
+$rootTex = (Get-ChildItem (Join-Path $Deploy 'Textures') -File).Count
+Write-Host ("DEPLOYED OK  dll={0} bytes  sha256={1}" -f `
+    (Get-Item (Join-Path $Deploy 'DeepSpaceArcade.dll')).Length, (Hash (Join-Path $Deploy 'DeepSpaceArcade.dll')))
+Write-Host ("             textroot={0} items={1} paper={2} books={3}" -f $rootTex, $items, $paper, $books)
+exit 0

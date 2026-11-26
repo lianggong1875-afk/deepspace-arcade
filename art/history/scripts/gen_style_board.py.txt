@@ -1,0 +1,57 @@
+# -*- coding: utf-8 -*-
+"""生成「风格参考板」——喂给 GPT 图生图，作为美术标准。
+
+板面内容（全部是已通过真机验收的资产）：
+  上排：原版游戏机器 3 台（48x48，官方像素规格基准）
+  下排：本模组刻录机（48x48）+ 3 张盒装正版光盘（32x32）
+整板深色中性底，每格等倍最近邻放大，不给任何文字（避免模型画字）。
+"""
+import os
+from PIL import Image
+
+SHOTS = r'D:\0TavernWeave\probably-stolen\shots'
+ARC = r'D:\0TavernWeave\probably-stolen\mods\arcade\Textures\Items'
+FRAMES = r'D:\steam\steamapps\workshop\content\4348910\3839773708\Textures\Items'
+
+CELL = 256
+COLS, ROWS = 4, 2
+BG = (46, 42, 58, 255)
+
+
+def first_frame(sheet):
+    p = os.path.join(FRAMES, sheet + '__frames.png')
+    im = Image.open(p).convert('RGBA')
+    return im.crop((0, 0, 48, 48))
+
+
+def load(path):
+    return Image.open(path).convert('RGBA')
+
+
+def fit(im, box):
+    s = min(box / float(im.width), box / float(im.height))
+    nw, nh = int(im.width * s), int(im.height * s)
+    return im.resize((nw, nh), Image.NEAREST)
+
+
+tiles = [
+    first_frame('vanilla__printer_running'),
+    first_frame('vanilla__furnace_running'),
+    first_frame('vanilla__blender_running'),
+    first_frame('vanilla__chem_finisher_running'),
+    load(os.path.join(ARC, 'arc_burner.png')),
+    load(os.path.join(ARC, 'gd_face_starfield.png')),
+    load(os.path.join(ARC, 'gd_face_thatgame.png')),
+    load(os.path.join(ARC, 'gd_face_neon2077.png')),
+]
+
+board = Image.new('RGBA', (CELL * COLS, CELL * ROWS), BG)
+for i, im in enumerate(tiles):
+    big = fit(im, CELL - 40)
+    x = (i % COLS) * CELL + (CELL - big.width) // 2
+    y = (i // COLS) * CELL + (CELL - big.height) // 2
+    board.alpha_composite(big, (x, y))
+
+out = os.path.join(SHOTS, 'style-board.png')
+board.save(out)
+print('style board ->', out, board.size)

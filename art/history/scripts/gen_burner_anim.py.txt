@@ -1,0 +1,177 @@
+# -*- coding: utf-8 -*-
+"""刻录机自带动画：8 帧运行循环（48x48）。
+
+基于第四版静态图（以原版 printer 外壳为骨），只让三处动起来：
+  · 托盘里的盘片：高光随帧旋转（椭圆上的亮斑绕圈）
+  · 控制面板的指示灯：绿/橙交替呼吸
+  · 玻璃窗的斜向反光：逐帧下移
+这样在极小像素下也有"在运转"的感觉，又不会糊成一团。
+"""
+import math
+import os
+from PIL import Image
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+OUT = os.path.join(HERE, "disc_art")
+os.makedirs(OUT, exist_ok=True)
+S = 48
+VD = r"D:\steam\steamapps\workshop\content\4348910\3839773708\Textures\Items"
+FRAMES = 8
+
+C_OUT = (0x29, 0x22, 0x34, 255)
+C_PANEL = (0x44, 0x46, 0x4C, 255)
+C_GLASS_D = (0x31, 0x66, 0x69, 255)
+C_GLASS = (0x39, 0x77, 0x74, 255)
+C_GLASS_L = (0x44, 0x93, 0x84, 255)
+C_GLASS_HI = (0x6F, 0xE3, 0xE1, 255)
+C_METAL = (0xA8, 0xAE, 0xA5, 255)
+C_CREAM = (0xD5, 0xD2, 0xB8, 255)
+C_GREEN = (0x8F, 0xF2, 0xB0, 255)
+C_ORANGE = (0xE0, 0x8A, 0x40, 255)
+
+
+def put(px, x, y, c):
+    if 0 <= x < S and 0 <= y < S:
+        px[x, y] = c
+
+
+def hspan(px, y, x0, x1, c):
+    for x in range(x0, x1 + 1):
+        put(px, x, y, c)
+
+
+def box(px, x0, y0, x1, y1, fill, border=C_OUT):
+    for y in range(y0, y1 + 1):
+        for x in range(x0, x1 + 1):
+            if border is not None and (x in (x0, x1) or y in (y0, y1)):
+                put(px, x, y, border)
+            else:
+                put(px, x, y, fill)
+
+
+def base_shell():
+    """原版 printer 外壳（描边/明暗带与之同源）。"""
+    im = Image.open(os.path.join(VD, "vanilla__printer_running__frames.png")).convert("RGBA").crop((0, 0, S, S))
+    return im
+
+
+def render_frame(i, shell):
+    im = shell.copy()
+    px = im.load()
+    t = i / float(FRAMES)
+
+    # ---- 玻璃窗底色 + 逐帧下移的斜反光 ----
+    for y in range(18, 44):
+        for x in range(4, 44):
+            put(px, x, y, C_GLASS_D)
+    band = int(18 + (i % FRAMES) * 3)
+    for y in range(19, 43):
+        if (y - band) % 12 == 0:
+            hspan(px, y, 5, 43, C_GLASS)
+    for k in range(3):
+        yy = band + k * 4
+        if 19 <= yy <= 42:
+            hspan(px, yy, 5, 43, C_GLASS_L if k == 0 else C_GLASS)
+
+    # ---- 托盘 ----
+    tray_y0, tray_y1 = 27, 40
+    box(px, 7, tray_y0, 41, tray_y1, C_METAL, C_OUT)
+    hspan(px, tray_y0 + 1, 8, 40, (0xC0, 0xC6, 0xBC, 255))
+    hspan(px, tray_y1 - 1, 8, 40, (0x8C, 0x92, 0x8A, 255))
+
+    # ---- 盘片 + 旋转高光 ----
+    cx, cy = 24.0, 33.0
+    rx, ry = 12.0, 4.4
+    ang0 = t * 2 * math.pi
+    for y in range(tray_y0, tray_y1 + 1):
+        for x in range(7, 42):
+            dx = (x + 0.5 - cx) / rx
+            dy = (y + 0.5 - cy) / ry
+            d = dx * dx + dy * dy
+            if d > 1.0:
+                continue
+            if d > 0.86:
+                put(px, x, y, C_OUT)
+            elif d <= 0.13:
+                put(px, x, y, C_OUT)
+            elif d <= 0.30:
+                put(px, x, y, C_GLASS_L)
+            else:
+                # 盘面随角度变化：亮的区域绕圈
+                a = math.atan2(dy, dx)
+                delta = (a - ang0) % (2 * math.pi)
+                if delta < 0.9:
+                    put(px, x, y, C_GLASS_HI)
+                elif delta < 1.8:
+                    put(px, x, y, C_CREAM)
+                elif delta < 2.8:
+                    put(px, x, y, C_METAL)
+                else:
+                    put(px, x, y, C_GLASS_L)
+
+    # ---- 上部控制面板 ----
+    box(px, 4, 6, 43, 16, C_PANEL)
+    box(px, 6, 8, 24, 14, C_GLASS_D)
+
+    # 小屏：随帧走出一个"进度条"
+    prog = (i + 1) / float(FRAMES)
+    for y in (10, 12):
+        hspan(px, y, 7, 23, C_GLASS)
+    barw = int(round(16 * prog))
+    hspan(px, 10, 7, 7 + barw - 1, C_GLASS_HI)
+    hspan(px, 12, 7, 7 + max(0, barw - 4) - 1, C_GLASS_L)
+    hspan(px, 8, 7, 13, C_GLASS_L)
+
+    # 右侧指示灯：绿/橙交替
+    lit = (i % 4) < 2
+    put(px, 27, 8, C_GREEN if lit else C_OUT)
+    put(px, 27, 11, C_ORANGE if not lit else C_OUT)
+    put(px, 27, 14, C_ORANGE if lit else C_OUT)
+    for y in (8, 11, 14):
+        put(px, 28, y, C_OUT)
+
+    # 右端旋钮（每帧转一点：指针位置变化）
+    box(px, 32, 8, 41, 14, (0x5F, 0x68, 0x68, 255))
+    for y in range(9, 14):
+        hspan(px, y, 34, 39, C_METAL)
+    hspan(px, 11, 34, 39, C_PANEL)
+    px_pos = 34 + (i % 6)
+    put(px, px_pos, 9, C_OUT)
+    put(px, px_pos + 1, 9, C_OUT)
+
+    return im
+
+
+def main():
+    shell = base_shell()
+    frames = []
+    for i in range(FRAMES):
+        im = render_frame(i, shell)
+        p = os.path.join(OUT, "burner_run_%d.png" % i)
+        im.save(p)
+        frames.append(im)
+        print("写出", os.path.basename(p))
+
+    # 整张帧图（8 列 x 1 行）备用，也方便预览
+    sheet = Image.new("RGBA", (S * FRAMES, S), (0, 0, 0, 0))
+    for i, im in enumerate(frames):
+        sheet.paste(im, (i * S, 0))
+    sheet.save(os.path.join(OUT, "burner_run_sheet.png"))
+
+    # 预览：3 倍放大横排
+    big = Image.new("RGB", (S * 3 * FRAMES, S * 3 + 22), (24, 22, 31))
+    for i, im in enumerate(frames):
+        f = im.resize((S * 3, S * 3), Image.NEAREST)
+        bg = Image.new("RGBA", f.size, (24, 22, 31, 255))
+        bg.alpha_composite(f)
+        big.paste(bg.convert("RGB"), (i * S * 3, 0))
+    from PIL import ImageDraw
+    dr = ImageDraw.Draw(big)
+    for i in range(FRAMES):
+        dr.text((i * S * 3 + 4, S * 3 + 4), "f%d" % i, fill=(170, 180, 200))
+    big.save(os.path.join(OUT, "burner_run_preview.png"))
+    print("帧预览 -> disc_art/burner_run_preview.png")
+
+
+if __name__ == "__main__":
+    main()

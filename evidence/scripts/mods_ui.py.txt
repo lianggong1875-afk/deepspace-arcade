@@ -1,0 +1,78 @@
+# -*- coding: utf-8 -*-
+"""mods UI 探索：重新打开改装件面板，dump 整个可交互树（带 details），用于找到「深空电玩」条目。
+
+不碰物理鼠标键盘：全部走桥接的 in-process Unity 事件。
+"""
+import json
+import os
+import sys
+import time
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+sys.path.insert(0, HERE)
+from mcp_cli import q  # noqa: E402
+
+TMP = r"D:\0TavernWeave\probably-stolen\tmp"
+os.makedirs(TMP, exist_ok=True)
+
+
+def dump(name, obj):
+    p = os.path.join(TMP, name)
+    with open(p, "w", encoding="utf-8") as f:
+        json.dump(obj, f, ensure_ascii=False, indent=1)
+    return p
+
+
+def ui(args):
+    r = q("query_ui", args)
+    return r
+
+
+def click_ref(wid, ui_ref):
+    d = q("get_ui_details", {"world_id": wid, "ui_ref": ui_ref})
+    obs = d.get("observation") or {}
+    ref = obs.get("actionRef") or d.get("actionRef")
+    if not ref:
+        return {"_error": "no actionRef", "_details": d}
+    return q("operate_ui", {"world_id": wid, "action": "click", "target_ref": ref})
+
+
+def main():
+    r = ui({"view": "overview", "max_nodes": 800})
+    wid = r.get("worldId")
+    ents = r.get("entries") or []
+    print("top entries:", len(ents))
+    has_mods_panel = any(e.get("name") == "CloseButton" for e in ents)
+    print("mods panel open?", has_mods_panel)
+
+    if not has_mods_panel:
+        btn = next((e for e in ents if e.get("name") == "ButtonMod"), None)
+        if not btn:
+            sys.exit("找不到「改装件」按钮")
+        print("open mods:", json.dumps(click_ref(wid, btn["uiRef"]), ensure_ascii=False)[:160])
+        time.sleep(1.5)
+
+    r = ui({"view": "overview", "max_nodes": 900})
+    wid = r.get("worldId") or wid
+    ents = r.get("entries") or []
+    print("entries after open:", len(ents), "total=", r.get("total"), "complete=", r.get("complete"))
+    dump("ui_mods_full.json", r)
+
+    for e in ents:
+        nm = e.get("name") or ""
+        if nm.startswith("ModElement") or nm in ("Scrollbar Vertical", "scroll", "button_activate",
+                                                 "label_header_inactive", "label_header_active",
+                                                 "CloseButton", "input_search"):
+            print("  %-22s %-12s %-40s %s" % (nm[:22], (e.get("role") or "")[:12],
+                                              (e.get("text") or "")[:40], e.get("uiRef")))
+
+    # 拿滚动条/滚动区的 details（含屏幕坐标）
+    for e in ents:
+        if (e.get("name") or "") in ("Scrollbar Vertical", "scroll"):
+            d = q("get_ui_details", {"world_id": wid, "ui_ref": e["uiRef"]})
+            print("--- details", e.get("name"), ":", json.dumps(d, ensure_ascii=False)[:900])
+            break
+
+
+if __name__ == "__main__":
+    main()

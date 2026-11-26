@@ -1,0 +1,227 @@
+# -*- coding: utf-8 -*-
+"""8 款游戏光盘的独立盘面图标（32x32 = 2x2 格）。
+
+命名原则（用户要求）：以现实主流作品为参考起梗名，不直接套用原名。
+每款游戏一种盘面主色 + 一个极简符号，32px 下要能一眼区分。
+"""
+import math
+import os
+from PIL import Image
+
+OUT = os.path.join(os.path.dirname(os.path.abspath(__file__)), "disc_art")
+os.makedirs(OUT, exist_ok=True)
+S = 32
+
+C_OUTLINE = (0x29, 0x22, 0x34, 255)
+C_DARK = (0x1A, 0x17, 0x22, 255)
+C_HI = (0xDD, 0xE4, 0xF0, 255)
+
+
+def hexc(s):
+    s = s.lstrip("#")
+    return (int(s[0:2], 16), int(s[2:4], 16), int(s[4:6], 16), 255)
+
+
+def new_img():
+    return Image.new("RGBA", (S, S), (0, 0, 0, 0))
+
+
+def base_disc(px, face, edge=None, rim=None):
+    """画统一的盘体：外缘描边 + 盘面 + 中心孔。图案由调用方后画。"""
+    edge = edge or C_OUTLINE
+    for y in range(S):
+        for x in range(S):
+            dx, dy = x + 0.5 - 16, y + 0.5 - 16
+            d2 = dx * dx + dy * dy
+            if d2 > 15.2 ** 2:
+                continue
+            if d2 >= 13.8 ** 2:
+                px[x, y] = edge
+            elif d2 <= 2.2 ** 2:
+                px[x, y] = C_DARK
+            elif d2 <= 3.1 ** 2:
+                px[x, y] = edge
+            else:
+                col = face
+                ang = math.atan2(dy, dx)
+                if -2.7 < ang < -1.4 and d2 > 9.0 ** 2:
+                    col = C_HI                      # 左上高光
+                elif 0.4 < ang < 1.5 and d2 > 10.0 ** 2:
+                    col = rim or edge               # 右下压暗
+                px[x, y] = col
+
+
+def put(px, x, y, c):
+    if 0 <= x < S and 0 <= y < S:
+        px[x, y] = c
+
+
+def line(px, x0, y0, x1, y1, c, thick=1):
+    steps = max(abs(x1 - x0), abs(y1 - y0)) * 2 + 1
+    for i in range(steps + 1):
+        t = i / float(steps)
+        x = int(round(x0 + (x1 - x0) * t))
+        y = int(round(y0 + (y1 - y0) * t))
+        put(px, x, y, c)
+        if thick > 1:
+            put(px, x + 1, y, c)
+
+
+def rect(px, x0, y0, x1, y1, c):
+    for y in range(y0, y1 + 1):
+        for x in range(x0, x1 + 1):
+            put(px, x, y, c)
+
+
+# ---------------------------------------------------------------- 各款盘面
+def g_thatgame():
+    """那个游戏 VI —— 霓虹都市 + VI 字样"""
+    im = new_img(); px = im.load()
+    base_disc(px, hexc("#3A2A4E"), rim=hexc("#8A3D6B"))
+    # 霓虹橙城市轮廓（盘面下部）
+    for x in range(9, 24, 2):
+        h = 4 + ((x * 7) % 5)
+        rect(px, x, 22 - h, x + 1, 22, hexc("#E8763C"))
+    # VI 字样（金色）
+    line(px, 11, 11, 13, 17, hexc("#F0C860"), 2)
+    line(px, 13, 17, 15, 11, hexc("#F0C860"), 2)
+    line(px, 19, 11, 19, 17, hexc("#F0C860"))
+    return im
+
+
+def g_brokenring():
+    """碎环 —— 金色断环"""
+    im = new_img(); px = im.load()
+    base_disc(px, hexc("#2E2A38"), rim=hexc("#5A4A30"))
+    for y in range(S):
+        for x in range(S):
+            dx, dy = x + 0.5 - 16, y + 0.5 - 16
+            d = math.hypot(dx, dy)
+            ang = math.atan2(dy, dx)
+            if 6.2 < d < 9.0 and not (-0.55 < ang < 0.15):
+                px[x, y] = hexc("#D8B04A")
+    put(px, 21, 8, hexc("#F0E0A0")); put(px, 22, 9, hexc("#F0E0A0"))
+    return im
+
+
+def g_blackape():
+    """黑猿：斗战 —— 金棍 + 红云"""
+    im = new_img(); px = im.load()
+    base_disc(px, hexc("#3A2A22"), rim=hexc("#7A2B2B"))
+    line(px, 9, 23, 23, 9, hexc("#E0B84A"), 2)
+    put(px, 9, 23, hexc("#F0D070")); put(px, 23, 9, hexc("#F0D070"))
+    for i in range(4):
+        put(px, 10 + i, 12 - i, hexc("#C04A4A"))
+        put(px, 21 + i, 21 - i, hexc("#C04A4A"))
+    return im
+
+
+def g_biohazard():
+    """活体危机：安魂 —— 生化三瓣标 + 血迹"""
+    im = new_img(); px = im.load()
+    base_disc(px, hexc("#1E2B22"), rim=hexc("#2B5A2B"))
+    g = hexc("#5FBF5F")
+    for k in range(3):
+        a = -math.pi / 2 + k * 2 * math.pi / 3
+        for t in range(3, 8):
+            x = int(round(16 + math.cos(a) * t))
+            y = int(round(16 + math.sin(a) * t))
+            put(px, x, y, g); put(px, x + 1, y, g)
+    for y in range(S):
+        for x in range(S):
+            dx, dy = x + 0.5 - 16, y + 0.5 - 16
+            if 3.4 < math.hypot(dx, dy) < 4.6:
+                px[x, y] = g
+    put(px, 24, 24, hexc("#A03030")); put(px, 25, 24, hexc("#A03030")); put(px, 25, 25, hexc("#A03030"))
+    return im
+
+
+def g_wasteland():
+    """荒野之地 4 —— 黄底 + 黑骷髅"""
+    im = new_img(); px = im.load()
+    base_disc(px, hexc("#C8B03A"), rim=hexc("#8A7A20"))
+    k = hexc("#241F14")
+    rect(px, 12, 11, 20, 16, k)          # 头骨
+    rect(px, 13, 17, 19, 19, k)          # 下颚
+    put(px, 13, 13, hexc("#C8B03A")); put(px, 14, 13, hexc("#C8B03A"))   # 眼窝
+    put(px, 18, 13, hexc("#C8B03A")); put(px, 19, 13, hexc("#C8B03A"))
+    for x in range(14, 19, 2):
+        put(px, x, 18, hexc("#C8B03A"))
+    return im
+
+
+def g_blockcraft():
+    """方块工坊 —— 绿棕方块堆"""
+    im = new_img(); px = im.load()
+    base_disc(px, hexc("#4A6B3A"), rim=hexc("#2B3D22"))
+    rect(px, 11, 18, 16, 23, hexc("#7A5A3A"))     # 土块
+    rect(px, 12, 19, 15, 22, hexc("#8E6A44"))
+    rect(px, 17, 17, 22, 22, hexc("#5FA84F"))     # 草方块
+    rect(px, 17, 17, 22, 18, hexc("#7AC85F"))
+    rect(px, 12, 10, 16, 14, hexc("#8FA8C8"))     # 石块
+    return im
+
+
+def g_neon():
+    """霓虹 2077 —— 紫青霓虹斜线"""
+    im = new_img(); px = im.load()
+    base_disc(px, hexc("#241E33"), rim=hexc("#3A2B5A"))
+    line(px, 9, 20, 15, 11, hexc("#C64BD8"), 2)
+    line(px, 13, 22, 19, 13, hexc("#38D8E0"), 2)
+    line(px, 17, 24, 23, 16, hexc("#F0C860"))
+    put(px, 10, 10, hexc("#38D8E0")); put(px, 22, 10, hexc("#C64BD8"))
+    return im
+
+
+def g_starfield():
+    """深空：星野 —— 星点 + 轨道环"""
+    im = new_img(); px = im.load()
+    base_disc(px, hexc("#1E2A44"), rim=hexc("#2B4470"))
+    for y in range(S):
+        for x in range(S):
+            dx, dy = x + 0.5 - 16, y + 0.5 - 16
+            d = math.hypot(dx, dy)
+            if 8.4 < d < 9.2:
+                px[x, y] = hexc("#5A7AA8")
+    stars = [(12, 11), (20, 12), (11, 21), (21, 20), (16, 23), (16, 9), (24, 16), (8, 16)]
+    for (x, y) in stars:
+        put(px, x, y, hexc("#DDE4F0"))
+    put(px, 16, 16, hexc("#FFF3C0"))
+    return im
+
+
+GAMES = {
+    "game_thatgame": g_thatgame,
+    "game_brokenring": g_brokenring,
+    "game_blackape": g_blackape,
+    "game_biohazard": g_biohazard,
+    "game_wasteland": g_wasteland,
+    "game_blockcraft": g_blockcraft,
+    "game_neon": g_neon,
+    "game_starfield": g_starfield,
+}
+
+
+def main():
+    for name, fn in GAMES.items():
+        im = fn()
+        im.save(os.path.join(OUT, "%s_32.png" % name))
+        im.resize((128, 128), Image.NEAREST).save(os.path.join(OUT, "%s_128.png" % name))
+        print("写出", name)
+    # 拼预览：每款 4x 放大
+    cols, cell = 4, 148
+    rows = (len(GAMES) + cols - 1) // cols
+    sheet = Image.new("RGB", (cell * cols, cell * rows), (26, 24, 34))
+    for i, name in enumerate(GAMES):
+        im = Image.open(os.path.join(OUT, "%s_32.png" % name)).convert("RGBA")
+        big = im.resize((128, 128), Image.NEAREST)
+        bg = Image.new("RGBA", big.size, (26, 24, 34, 255))
+        bg.alpha_composite(big)
+        x = (i % cols) * cell + 10
+        y = (i // cols) * cell + 10
+        sheet.paste(bg.convert("RGB"), (x, y))
+    sheet.save(os.path.join(os.path.dirname(OUT), "..", "..", "..", "shots", "disc-games-preview.png"))
+
+
+if __name__ == "__main__":
+    main()

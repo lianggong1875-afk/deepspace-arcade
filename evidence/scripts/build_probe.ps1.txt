@@ -1,0 +1,67 @@
+# build_probe.ps1 - compile the arcade verification probe with a UNIQUE assembly name.
+#
+#   powershell -NoProfile -ExecutionPolicy Bypass -File build_probe.ps1 -Ver 3
+#
+# Produces probes\build\ArcadeProbe<N>.dll and copies it into the Bridge module staging
+# directory. Every rebuild MUST use a new N: the Bridge refuses to load a second module and
+# a loaded assembly identity can never be unloaded (renaming a DLL does not change identity).
+[CmdletBinding()]
+param(
+    [Parameter(Mandatory = $true)][int]$Ver,
+    [string]$Source = "D:\0TavernWeave\probably-stolen\probes\src\ArcadeProbe1.cs",
+    [string]$Managed = "D:\steam\steamapps\common\Probably Stolen\Probably Stolen_Data\Managed",
+    [string]$SdkDll  = "D:\steam\steamapps\common\Probably Stolen\Mods\ModDevBridgeNext\ModDevBridgeNext.dll",
+    [string]$OutDir  = "D:\0TavernWeave\probably-stolen\probes\build",
+    [string]$Modules = "C:\Users\qianxia1\AppData\Local\ModDevBridgeNext\modules"
+)
+
+$ErrorActionPreference = 'Stop'
+function Fail($m) { Write-Host "FAIL: $m" -ForegroundColor Red; exit 1 }
+
+$name = "ArcadeProbe$Ver"
+$out = Join-Path $OutDir "$name.dll"
+if (Test-Path $out) { Remove-Item $out -Force }
+
+$baseRefs = @(
+    "mscorlib.dll", "System.dll", "System.Core.dll", "System.Xml.dll",
+    "UnityEngine.dll", "UnityEngine.CoreModule.dll", "UnityEngine.InputLegacyModule.dll",
+    "UnityEngine.TextRenderingModule.dll", "UnityEngine.AudioModule.dll",
+    "UnityEngine.UIModule.dll", "UnityEngine.UI.dll", "Unity.TextMeshPro.dll",
+    "UnityEngine.JSONSerializeModule.dll", "UnityEngine.Physics2DModule.dll",
+    "UnityEngine.ScreenCaptureModule.dll", "UnityEngine.ImageConversionModule.dll",
+    "Assembly-CSharp.dll", "Assembly-CSharp-firstpass.dll", "0Harmony.dll",
+    "netstandard.dll", "System.Runtime.dll"
+)
+$refs = @()
+foreach ($r in $baseRefs) {
+    $p = Join-Path $Managed $r
+    if (Test-Path $p) { $refs += $p }
+}
+if (-not (Test-Path $SdkDll)) { Fail "missing bridge sdk: $SdkDll" }
+$refs += $SdkDll
+
+$sdkDir = "C:\Program Files\dotnet\sdk"
+$sdk = Get-ChildItem $sdkDir -Directory | Sort-Object { [version]($_.Name -replace '[^0-9.]', '') } -Descending | Select-Object -First 1
+if (-not $sdk) { Fail "no dotnet sdk" }
+$csc = Join-Path $sdk.FullName "Roslyn\bincore\csc.dll"
+
+$cscArgs = @(
+    "/nologo", "/target:library", "/nostdlib+", "/langversion:9.0", "/optimize+",
+    "/nowarn:1701,1702,1591,0649,0219", "/codepage:65001", "/deterministic", "/out:$out"
+)
+foreach ($r in ($refs | Select-Object -Unique)) { $cscArgs += "/reference:" + $r }
+$cscArgs += (Resolve-Path $Source).Path
+
+& dotnet $csc @cscArgs
+if ($LASTEXITCODE -ne 0) { Fail "csc exited with $LASTEXITCODE" }
+if (-not (Test-Path $out)) { Fail "no dll produced" }
+
+$identity = [System.Reflection.AssemblyName]::GetAssemblyName($out).Name
+if ($identity -ne $name) { Fail "assembly identity is '$identity', expected '$name'" }
+
+New-Item -ItemType Directory -Force -Path $Modules | Out-Null
+Copy-Item $out (Join-Path $Modules "$name.dll") -Force
+
+Write-Host ("BUILT {0}  {1} bytes  identity={2}" -f $out, (Get-Item $out).Length, $identity)
+Write-Host ("STAGED {0}" -f (Join-Path $Modules "$name.dll"))
+exit 0

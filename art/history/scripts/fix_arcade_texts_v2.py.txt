@@ -1,0 +1,82 @@
+# -*- coding: utf-8 -*-
+"""深空电玩 · 手册文案收口（一次性维护脚本）
+
+对齐三件事：
+  1) 统一用「下层区」（模组内物品描述一直用这个词，手册里还是「下城区」）
+  2) 「二级整备件核验规程」容易被读成系统等级 -> 「外环整备件核验规程」
+  3) 两条与运行规则不符的承诺：
+     · 「拨动扇叶听异响」—— 检视实际只有静态图和勾选，没有拨动/听声交互
+     · 「人家以后也不会再把货拿到这里来」—— 没有永久拒访逻辑
+"""
+import io
+import json
+
+DISC = 'Books/disc_manual.json'
+HW = 'Books/hw_manual.json'
+
+COMMON = [('下城区', '下层区')]
+
+EXACT = {
+    '二级整备件核验规程 · 第三版': '外环整备件核验规程 · 第三版',
+    '3. 风扇轴承：拨动扇叶，全新件顺滑无杂音；翻新件轴承常有油污渗漏与积灰，转动发涩。':
+        '3. 风扇轴承：全新件轴心干爽、扇叶根部没有积灰；翻新件的轴心外圈常留着一圈'
+        '深色油渍晕染，扇叶根部的旧灰怎么洗都还在。',
+}
+
+TAIL_OLD = ('看货时用放大镜逐项核对，把可疑的地方一条条指出来，对方就没法再按全新件的价钱要。\n\n'
+            '可要是把没动过的新件指认成翻新货，这单多半谈不成，人家以后也不会再把货拿到这里来。')
+TAIL_NEW = ('看货时用放大镜逐项核对，把可疑的地方一条条指出来，对方就没法再按全新件的价钱要。\n\n'
+            '可要是把没动过的新件指认成翻新货，这单当场就谈崩了，还得白搭上一份人情。')
+
+
+def walk(o, fn):
+    if isinstance(o, dict):
+        for k, v in list(o.items()):
+            if isinstance(v, str):
+                o[k] = fn(v)
+            else:
+                walk(v, fn)
+    elif isinstance(o, list):
+        for i, v in enumerate(o):
+            if isinstance(v, str):
+                o[i] = fn(v)
+            else:
+                walk(v, fn)
+
+
+def save(path, obj):
+    with io.open(path, 'w', encoding='utf-8', newline='\n') as fh:
+        json.dump(obj, fh, ensure_ascii=False, indent=2)
+        fh.write('\n')
+
+
+def main():
+    for path in (DISC, HW):
+        with io.open(path, encoding='utf-8') as fh:
+            book = json.load(fh)
+
+        def fn(s):
+            for a, b in COMMON:
+                s = s.replace(a, b)
+            if s in EXACT:
+                return EXACT[s]
+            if s == TAIL_OLD:
+                return TAIL_NEW
+            return s
+
+        walk(book, fn)
+        save(path, book)
+        print('updated', path)
+
+    # 自检：旧词不能再出现
+    bad = []
+    for path in (DISC, HW):
+        raw = io.open(path, encoding='utf-8').read()
+        for w in ('下城区', '拨动扇叶', '二级整备件', '也不会再把货'):
+            if w in raw:
+                bad.append('%s 仍含 %s' % (path, w))
+    print('selfcheck:', 'OK' if not bad else bad)
+
+
+if __name__ == '__main__':
+    main()

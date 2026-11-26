@@ -1,0 +1,300 @@
+{
+ "arrive": {
+  "sprite": "sw_portrait",
+  "dismissable": false,
+  "framing": {
+   "ok": true,
+   "sprite": "sw_portrait",
+   "screenW": 1920,
+   "screenH": 1080,
+   "ortho": true,
+   "orthoSize": 2.7,
+   "aspect": 1.77777779,
+   "spriteWorldW": 1.14001942,
+   "spriteWorldH": 1.54,
+   "spriteMinY": 0.571123958,
+   "spriteMaxY": 2.111124,
+   "viewTop": 2.7,
+   "viewBottom": -2.7,
+   "headroom": 0.588876,
+   "footroom": 3.271124,
+   "insideHorizontal": true,
+   "insideVertical": true,
+   "monoPos": "0.00394094,1.582904",
+   "monoActive": true,
+   "spriteEnabled": true
+  }
+ },
+ "kit": {
+  "front": {
+   "count": 5,
+   "items": [
+    {
+     "id": "arc_manual",
+     "name": "下层区游戏盘鉴别手册",
+     "owned": true
+    },
+    {
+     "id": "arc_hw_manual",
+     "name": "翻新显卡与内存识别手册",
+     "owned": true
+    },
+    {
+     "id": "gd_g_starfield",
+     "name": "深空：星野（盒装正版）",
+     "owned": true
+    },
+    {
+     "id": "gd_p_starfield",
+     "name": "深空：星野（盒装正版）",
+     "owned": true
+    },
+    {
+     "id": "arc_refurb_kit",
+     "name": "电子整备套件",
+     "owned": true
+    }
+   ]
+  },
+  "dismissable_at_kit": false,
+  "swstate": {
+   "ok": true,
+   "raw": "sw_intro_day=-1|sw_supply_day=-1|sw_pack=0",
+   "introDone": false,
+   "supplyDay": -1,
+   "pendingPack": 0,
+   "packPending": false,
+   "phone7699": {
+    "number": 7699,
+    "name": "银狼",
+    "localizedName": "银狼",
+    "state": "Cooldown",
+    "dialed": true,
+    "cooldown": 2,
+    "cooldownDuration": 2,
+    "shownInBook": true
+   },
+   "express": {
+    "sprite": "sw_portrait",
+    "clientId": "arc_silverwolf_intro",
+    "isOurs": true,
+    "dealt": false,
+    "emptyLeavePending": false,
+    "portraits": [
+     {
+      "key": "sw_portrait",
+      "present": true,
+      "w": 761,
+      "h": 1028,
+      "ppu": 667.5325,
+      "worldW": 1.14001942,
+      "worldH": 1.54,
+      "pivot": "380.5,675.396"
+     },
+     {
+      "key": "sw_happy",
+      "present": true,
+      "w": 761,
+      "h": 1028,
+      "ppu": 667.5325,
+      "worldW": 1.14001942,
+      "worldH": 1.54,
+      "pivot": "380.5,675.396"
+     },
+     {
+      "key": "sw_sad",
+      "present": true,
+      "w": 761,
+      "h": 1028,
+      "ppu": 667.5325,
+      "worldW": 1.14001942,
+      "worldH": 1.54,
+      "pivot": "380.5,675.396"
+     },
+     {
+      "key": "sw_afraid",
+      "present": true,
+      "w": 761,
+      "h": 1028,
+      "ppu": 667.5325,
+      "worldW": 1.14001942,
+      "worldH": 1.54,
+      "pivot": "380.5,675.396"
+     }
+    ]
+   },
+   "framing": {
+    "ok": true,
+    "sprite": "sw_portrait",
+    "screenW": 1920,
+    "screenH": 1080,
+    "ortho": true,
+    "orthoSize": 2.7,
+    "aspect": 1.77777779,
+    "spriteWorldW": 1.14001942,
+    "spriteWorldH": 1.54,
+    "spriteMinY": 0.5658207,
+    "spriteMaxY": 2.10582066,
+    "viewTop": 2.7,
+    "viewBottom": -2.7,
+    "headroom": 0.5941794,
+    "footroom": 3.26582074,
+    "insideHorizontal": true,
+    "insideVertical": true,
+    "monoPos": "0.00394094,1.577601",
+    "monoActive": true,
+    "spriteEnabled": true
+   }
+  },
+  "shot": {
+   "name": "01_sw_intro_counter.png",
+   "path": "D:\\0TavernWeave\\probably-stolen\\shots\\arcade_v020\\01_sw_intro_counter.png",
+   "width": 1920,
+   "height": 1080,
+   "bytes": 841308,
+   "probeWidth": 1920,
+   "probeHeight": 1080,
+   "nonBlackPermille": 1000
+  },
+  "text": "行了，存档点给你激活了。我每周也会挑一天过来清清手头的富余装备——别刚开局三天就把店经营倒闭了，那样太没意思。回头见。"
+ },
+ "lines": [
+  {
+   "title": "银狼",
+   "text": "哟，这就是六号环那间刚换了主人的二手店？信号屏蔽做得还行，难怪巡逻队的扫描器老在这儿丢包。",
+   "isChoice": true,
+   "sprite": "sw_portrait"
+  },
+  {
+   "title": "银狼",
+   "text": "叫我银狼就行。别紧张，我不是治安官，也没兴趣黑进你那台老掉牙的收银机——里面那点余额还不够我买两罐汽水。",
+   "isChoice": false,
+   "sprite": "sw_portrait"
+  },
+  {
+   "title": "银狼",
+   "text": "我刚顺着外环货运港的暗网清单摸过来。这片扇区的实体游戏盘和旧主机配件断货很久了，偏偏你的柜台连张像样的卡带都没摆出来，简直是在浪费出生点资源。",
+   "isChoice": true,
+   "sprite": "sw_portrait"
+  },
+  {
+   "title": "银狼",
+   "text": "外环什么都有，前提是你得会看货。听好了，新手教程我只讲一遍——跳过剧情到时候亏掉了底裤可别找我回档。",
+   "isChoice": false,
+   "sprite": "sw_portrait"
+  },
+  {
+   "title": "银狼",
+   "text": "第一，这儿流通的盒装光盘十张里有六张是私刻盗版。封面偏色、封条重贴、内圈没防伪码，拿放大镜扫一眼就能抓出破绽；至于你自己想不想买台刻录机印盗版糊弄外行……那是你的自由。",
+   "isChoice": false,
+   "sprite": "sw_portrait"
+  },
+  {
+   "title": "银狼",
+   "text": "第二，空间站里到处是矿卡和拆机翻新条。散热垫渗油、金手指磨损的货只值半价，但你要是备齐整备套件把翻新痕迹清干净，照样能当整备良品出给硬核装机客。弄到空机箱的话，插上一块显卡和两条内存就能拼成完整主机，比散卖划算得多。",
+   "isChoice": false,
+   "sprite": "sw_portrait"
+  },
+  {
+   "title": "银狼",
+   "text": "我把两本鉴定手册和几张试手的光盘放桌上了，算送你的开荒礼包。另外，记下这个加密频段——7699。缺刻录设备、母盘镜像芯片还是整备耗材，直接拨这个号，我让人顺路捎过来。",
+   "isChoice": false,
+   "sprite": "sw_portrait"
+  },
+  {
+   "title": "银狼",
+   "text": "行了，存档点给你激活了。我每周也会挑一天过来清清手头的富余装备——别刚开局三天就把店经营倒闭了，那样太没意思。回头见。",
+   "isChoice": false,
+   "sprite": "sw_portrait"
+  }
+ ],
+ "final": {
+  "ok": true,
+  "raw": "sw_supply_day=-1|sw_pack=0|sw_intro_done|sw_intro_day=-1",
+  "introDone": true,
+  "supplyDay": -1,
+  "pendingPack": 0,
+  "packPending": false,
+  "phone7699": {
+   "number": 7699,
+   "name": "银狼",
+   "localizedName": "银狼",
+   "state": "Cooldown",
+   "dialed": true,
+   "cooldown": 2,
+   "cooldownDuration": 2,
+   "shownInBook": true
+  },
+  "express": {
+   "sprite": "sw_portrait",
+   "clientId": null,
+   "isOurs": false,
+   "dealt": false,
+   "emptyLeavePending": false,
+   "portraits": [
+    {
+     "key": "sw_portrait",
+     "present": true,
+     "w": 761,
+     "h": 1028,
+     "ppu": 667.5325,
+     "worldW": 1.14001942,
+     "worldH": 1.54,
+     "pivot": "380.5,675.396"
+    },
+    {
+     "key": "sw_happy",
+     "present": true,
+     "w": 761,
+     "h": 1028,
+     "ppu": 667.5325,
+     "worldW": 1.14001942,
+     "worldH": 1.54,
+     "pivot": "380.5,675.396"
+    },
+    {
+     "key": "sw_sad",
+     "present": true,
+     "w": 761,
+     "h": 1028,
+     "ppu": 667.5325,
+     "worldW": 1.14001942,
+     "worldH": 1.54,
+     "pivot": "380.5,675.396"
+    },
+    {
+     "key": "sw_afraid",
+     "present": true,
+     "w": 761,
+     "h": 1028,
+     "ppu": 667.5325,
+     "worldW": 1.14001942,
+     "worldH": 1.54,
+     "pivot": "380.5,675.396"
+    }
+   ]
+  },
+  "framing": {
+   "ok": true,
+   "sprite": "sw_portrait",
+   "screenW": 1920,
+   "screenH": 1080,
+   "ortho": true,
+   "orthoSize": 2.7,
+   "aspect": 1.77777779,
+   "spriteWorldW": 1.14001942,
+   "spriteWorldH": 1.54,
+   "spriteMinY": 0.509669542,
+   "spriteMaxY": 2.0496695,
+   "viewTop": 2.7,
+   "viewBottom": -2.7,
+   "headroom": 0.650330544,
+   "footroom": 3.20966959,
+   "insideHorizontal": true,
+   "insideVertical": true,
+   "monoPos": "1.344834,1.52145",
+   "monoActive": true,
+   "spriteEnabled": true
+  }
+ }
+}

@@ -1,0 +1,116 @@
+# -*- coding: utf-8 -*-
+"""游戏盘面 = 该游戏封面压成像素后的圆形印刷面。
+
+思路（按用户要求）：不再用几何符号硬画，而是
+  AI 生成"模仿原作氛围"的封面图 -> 压到 32x32 -> 裁成圆形贴进光盘。
+这样盘面自带封面的构图与色彩，32px 下是"像素模糊化的海报"，比符号丰富。
+
+注意：封面 prompt 只描述场景氛围，不使用任何真实作品名/logo。
+"""
+import math
+import os
+import sys
+from PIL import Image
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+sys.path.insert(0, HERE)
+from gen_art_helper import generate_fz_image
+
+OUT = os.path.join(HERE, "disc_art")
+COVER = os.path.join(HERE, "disc_covers")
+os.makedirs(OUT, exist_ok=True)
+os.makedirs(COVER, exist_ok=True)
+MODEL = "[按次计费-4X]gpt-image-2.6"
+S = 32
+
+C_OUTLINE = (0x29, 0x22, 0x34, 255)
+C_DARK = (0x1A, 0x17, 0x22, 255)
+C_HI = (0xDD, 0xE4, 0xF0, 255)
+
+# 封面构图：只描述画面，不提作品名
+COVERS = {
+    "thatgame": ("video game cover art, neon-lit night city street with a parked sports car, "
+                 "palm trees, hot pink and orange sunset sky, 1980s Miami vibe, dramatic wide shot"),
+    "brokenring": ("dark fantasy video game cover art, ruined golden palace hall, a colossal shattered "
+                   "golden ring floating in the sky, lone knight silhouette, ash and embers"),
+    "blackape": ("dark fantasy action game cover art, silhouette of a monkey warrior with a golden staff "
+                 "standing on a cloud cliff, red and gold color scheme, chinese myth atmosphere"),
+    "biohazard": ("survival horror video game cover art, dim corridor with green mist, distant humanoid "
+                  "figure silhouette, blood stains, cold fluorescent light"),
+    "wasteland": ("looter shooter video game cover art, cartoon outlined masked bandit holding a rifle, "
+                  "dusty yellow wasteland with wrecked vehicles, bold comic shading"),
+    "blockcraft": ("sandbox game cover art, blocky voxel landscape with green grass hills, "
+                   "square trees and blue sky, isometric view, bright simple colors"),
+    "neon2077": ("cyberpunk video game cover art, augmented human silhouette with glowing implants, "
+                 "purple and cyan neon city behind, rain and holograms"),
+    "starfield": ("space exploration video game cover art, astronaut standing on a rocky moon looking at "
+                  "a giant ringed planet, deep blue starfield with nebula, epic scale"),
+}
+
+
+def disc_mask(size, r_out, r_in):
+    """圆环遮罩：盘面可印区（挖掉中心孔）。"""
+    m = Image.new("L", (size, size), 0)
+    px = m.load()
+    for y in range(size):
+        for x in range(size):
+            d = math.hypot(x + 0.5 - size / 2.0, y + 0.5 - size / 2.0)
+            if r_in < d < r_out:
+                px[x, y] = 255
+    return m
+
+
+def compose(name):
+    """封面 -> 32x32 圆盘。"""
+    raw = os.path.join(COVER, "%s_cover.png" % name)
+    if not os.path.exists(raw):
+        prompt = COVERS[name] + ", no text, no logo, no title, no watermark, full bleed artwork"
+        ep, n = generate_fz_image(prompt, raw, model=MODEL, size="1024x1024")
+        print("  封面生成 %s via %s (%d bytes)" % (name, ep, n), flush=True)
+
+    cover = Image.open(raw).convert("RGBA")
+    # 方形裁切后降采样到 32x32（BOX 比 NEAREST 更适合"画面缩小"，再轻微 NEAREST 保硬边）
+    side = min(cover.size)
+    cover = cover.crop(((cover.width - side) // 2, (cover.height - side) // 2,
+                        (cover.width + side) // 2, (cover.height + side) // 2))
+    small = cover.resize((S, S), Image.BOX)
+
+    im = Image.new("RGBA", (S, S), (0, 0, 0, 0))
+    # 盘体底：外缘描边 + 环
+    px = im.load()
+    for y in range(S):
+        for x in range(S):
+            d = math.hypot(x + 0.5 - 16, y + 0.5 - 16)
+            if d > 15.2:
+                continue
+            if d >= 13.8:
+                px[x, y] = C_OUTLINE                 # 外缘描边
+            elif d <= 2.2:
+                px[x, y] = C_DARK                    # 中心孔
+            elif d <= 3.1:
+                px[x, y] = C_OUTLINE                 # 孔缘
+    # 印刷面：封面贴进 3.1~13.8 的圆环
+    mask = disc_mask(S, 13.7, 3.2)
+    im.paste(small, (0, 0), mask)
+    # 左上高光（保留光盘的金属反光，压在最上层只占少量像素）
+    px = im.load()
+    for y in range(S):
+        for x in range(S):
+            d = math.hypot(x + 0.5 - 16, y + 0.5 - 16)
+            ang = math.atan2(y + 0.5 - 16, x + 0.5 - 16)
+            if 11.6 < d < 13.7 and -2.75 < ang < -2.0:
+                px[x, y] = C_HI
+    return im
+
+
+def main(only=None):
+    todo = [only] if only else list(COVERS.keys())
+    for name in todo:
+        im = compose(name)
+        im.save(os.path.join(OUT, "cover_%s_32.png" % name))
+        im.resize((128, 128), Image.NEAREST).save(os.path.join(OUT, "cover_%s_128.png" % name))
+        print("  盘面 -> cover_%s_32.png" % name, flush=True)
+
+
+if __name__ == "__main__":
+    main(sys.argv[1] if len(sys.argv) > 1 else None)

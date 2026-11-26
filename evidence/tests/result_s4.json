@@ -1,0 +1,847 @@
+{
+ "base": {
+  "console": {
+   "id": "hw_console_refurb",
+   "name": "组装式游戏终端",
+   "value": 650,
+   "owned": true,
+   "parent": "inv",
+   "sprite": "hw_console",
+   "fromMod": true,
+   "cond": [
+    {
+     "cat": "CATEGORY_HW_CONDITION",
+     "featureId": "HW_CONDITION_TAG",
+     "display": "成色：翻新件",
+     "publicDisplay": "-成色：全新件",
+     "identifier": "hwRefurbished",
+     "modValue": -40,
+     "modValueDisplay": -40
+    },
+    {
+     "cat": "ARC_CONSOLE_BUILD",
+     "featureId": "ARC_CONSOLE_BUILD_TAG",
+     "display": "配置：空载机箱（待装显卡与内存）",
+     "publicDisplay": "-配置：空载机箱（待装显卡与内存）",
+     "identifier": "ARC_CONSOLE_BUILD_TAG",
+     "modValue": 0,
+     "modValueDisplay": 0
+    }
+   ]
+  },
+  "value": 650
+ },
+ "parts": {
+  "hw_gpu_mk3": {
+   "value": 900,
+   "name": "「棱镜」MK-III 光栅协处理器"
+  },
+  "hw_ram_128x": {
+   "value": 480,
+   "name": "光栈内存条 128X"
+  }
+ },
+ "inserts": [
+  {
+   "ok": true,
+   "failed": 0,
+   "inSlot": true,
+   "slotIndex": 0,
+   "slotItem": "hw_gpu_mk3 (「棱镜」MK-III 光栅协处理器)",
+   "slots": [
+    {
+     "i": 0,
+     "exists": true,
+     "child": "hw_gpu_mk3 (「棱镜」MK-III 光栅协处理器)",
+     "kind": "GameSlotInventory"
+    },
+    {
+     "i": 1,
+     "exists": true,
+     "child": null,
+     "kind": "GameSlotInventory"
+    },
+    {
+     "i": 2,
+     "exists": true,
+     "child": null,
+     "kind": "GameSlotInventory"
+    },
+    {
+     "i": 3,
+     "exists": false
+    }
+   ],
+   "console": {
+    "item": {
+     "id": "hw_console_refurb",
+     "name": "组装式游戏终端",
+     "value": 1550,
+     "owned": true,
+     "parent": "inv",
+     "sprite": "hw_console",
+     "fromMod": true,
+     "cond": [
+      {
+       "cat": "CATEGORY_HW_CONDITION",
+       "featureId": "HW_CONDITION_TAG",
+       "display": "成色：翻新件",
+       "publicDisplay": "-成色：全新件",
+       "identifier": "hwRefurbished",
+       "modValue": -40,
+       "modValueDisplay": -40
+      },
+      {
+       "cat": "ARC_CONSOLE_BUILD",
+       "featureId": "ARC_CONSOLE_BUILD_TAG",
+       "display": "配置：半成品（差显卡或内存）",
+       "publicDisplay": "-配置：半成品（差显卡或内存）",
+       "identifier": "ARC_CONSOLE_BUILD_TAG",
+       "modValue": 0,
+       "modValueDisplay": 0
+      }
+     ]
+    },
+    "features": [
+     {
+      "id": "HW_CONDITION_TAG",
+      "cat": "CATEGORY_HW_CONDITION",
+      "exposed": false,
+      "publicText": "-成色：全新件",
+      "actualText": "-成色：翻新件",
+      "fake": "hwBrandNew",
+      "real": "hwRefurbished",
+      "mod": 0,
+      "condDisplay": "成色：翻新件",
+      "condMod": -40
+     },
+     {
+      "id": "ARC_CONSOLE_BUILD_TAG",
+      "cat": "ARC_CONSOLE_BUILD",
+      "exposed": false,
+      "publicText": "-配置：半成品（差显卡或内存）",
+      "actualText": "-配置：半成品（差显卡或内存）",
+      "fake": "ARC_CONSOLE_BUILD_TAG",
+      "real": "ARC_CONSOLE_BUILD_TAG",
+      "mod": 0,
+      "condDisplay": "配置：半成品（差显卡或内存）",
+      "condMod": 0
+     }
+    ],
+    "condition": [
+     {
+      "cat": "CATEGORY_HW_CONDITION",
+      "featureId": "HW_CONDITION_TAG",
+      "display": "成色：翻新件",
+      "publicDisplay": "-成色：全新件",
+      "identifier": "hwRefurbished",
+      "modValue": -40,
+      "modValueDisplay": -40
+     },
+     {
+      "cat": "ARC_CONSOLE_BUILD",
+      "featureId": "ARC_CONSOLE_BUILD_TAG",
+      "display": "配置：半成品（差显卡或内存）",
+      "publicDisplay": "-配置：半成品（差显卡或内存）",
+      "identifier": "ARC_CONSOLE_BUILD_TAG",
+      "modValue": 0,
+      "modValueDisplay": 0
+     }
+    ],
+    "tags": [
+     "GAME_HARDWARE_TAG",
+     "GAME_CONSOLE_TAG",
+     "MISC",
+     "INSPECTABLE_TAG",
+     "ARC_CHK_SEAL",
+     "ARC_CHK_LETTER",
+     "ARC_CHK_SERIAL",
+     "ARC_CHK_COLOR",
+     "ARC_CHK_HUB",
+     "ARC_HW_V",
+     "IS_OWNED_TAG",
+     "BOUGHT_PRICE_TAG"
+    ],
+    "value": 1550,
+    "children": [
+     {
+      "id": "hw_gpu_mk3",
+      "name": "「棱镜」MK-III 光栅协处理器",
+      "value": 900,
+      "tags": [
+       "GAME_HARDWARE_TAG",
+       "GAME_GPU_TAG",
+       "MISC",
+       "INSPECTABLE_TAG",
+       "ARC_CHK_SEAL",
+       "ARC_CHK_LETTER",
+       "ARC_CHK_SERIAL",
+       "ARC_CHK_COLOR",
+       "ARC_CHK_HUB",
+       "ARC_HW_V",
+       "IS_OWNED_TAG"
+      ],
+      "cond": [
+       {
+        "cat": "CATEGORY_HW_CONDITION",
+        "featureId": "HW_CONDITION_TAG",
+        "display": "成色：全新件",
+        "publicDisplay": "-成色：全新件",
+        "identifier": "hwBrandNew",
+        "modValue": 0,
+        "modValueDisplay": 0
+       }
+      ]
+     }
+    ],
+    "childCount": 1
+   },
+   "value": 1550,
+   "baseValue": 650
+  },
+  {
+   "ok": true,
+   "failed": 0,
+   "inSlot": true,
+   "slotIndex": 1,
+   "slotItem": "hw_ram_128x (光栈内存条 128X)",
+   "slots": [
+    {
+     "i": 0,
+     "exists": true,
+     "child": "hw_gpu_mk3 (「棱镜」MK-III 光栅协处理器)",
+     "kind": "GameSlotInventory"
+    },
+    {
+     "i": 1,
+     "exists": true,
+     "child": "hw_ram_128x (光栈内存条 128X)",
+     "kind": "GameSlotInventory"
+    },
+    {
+     "i": 2,
+     "exists": true,
+     "child": null,
+     "kind": "GameSlotInventory"
+    },
+    {
+     "i": 3,
+     "exists": false
+    }
+   ],
+   "console": {
+    "item": {
+     "id": "hw_console_refurb",
+     "name": "组装式游戏终端",
+     "value": 2030,
+     "owned": true,
+     "parent": "inv",
+     "sprite": "hw_console",
+     "fromMod": true,
+     "cond": [
+      {
+       "cat": "CATEGORY_HW_CONDITION",
+       "featureId": "HW_CONDITION_TAG",
+       "display": "成色：翻新件",
+       "publicDisplay": "-成色：全新件",
+       "identifier": "hwRefurbished",
+       "modValue": -40,
+       "modValueDisplay": -40
+      },
+      {
+       "cat": "ARC_CONSOLE_BUILD",
+       "featureId": "ARC_CONSOLE_BUILD_TAG",
+       "display": "配置：半成品（差显卡或内存）",
+       "publicDisplay": "-配置：半成品（差显卡或内存）",
+       "identifier": "ARC_CONSOLE_BUILD_TAG",
+       "modValue": 0,
+       "modValueDisplay": 0
+      }
+     ]
+    },
+    "features": [
+     {
+      "id": "HW_CONDITION_TAG",
+      "cat": "CATEGORY_HW_CONDITION",
+      "exposed": false,
+      "publicText": "-成色：全新件",
+      "actualText": "-成色：翻新件",
+      "fake": "hwBrandNew",
+      "real": "hwRefurbished",
+      "mod": 0,
+      "condDisplay": "成色：翻新件",
+      "condMod": -40
+     },
+     {
+      "id": "ARC_CONSOLE_BUILD_TAG",
+      "cat": "ARC_CONSOLE_BUILD",
+      "exposed": false,
+      "publicText": "-配置：半成品（差显卡或内存）",
+      "actualText": "-配置：半成品（差显卡或内存）",
+      "fake": "ARC_CONSOLE_BUILD_TAG",
+      "real": "ARC_CONSOLE_BUILD_TAG",
+      "mod": 0,
+      "condDisplay": "配置：半成品（差显卡或内存）",
+      "condMod": 0
+     }
+    ],
+    "condition": [
+     {
+      "cat": "CATEGORY_HW_CONDITION",
+      "featureId": "HW_CONDITION_TAG",
+      "display": "成色：翻新件",
+      "publicDisplay": "-成色：全新件",
+      "identifier": "hwRefurbished",
+      "modValue": -40,
+      "modValueDisplay": -40
+     },
+     {
+      "cat": "ARC_CONSOLE_BUILD",
+      "featureId": "ARC_CONSOLE_BUILD_TAG",
+      "display": "配置：半成品（差显卡或内存）",
+      "publicDisplay": "-配置：半成品（差显卡或内存）",
+      "identifier": "ARC_CONSOLE_BUILD_TAG",
+      "modValue": 0,
+      "modValueDisplay": 0
+     }
+    ],
+    "tags": [
+     "GAME_HARDWARE_TAG",
+     "GAME_CONSOLE_TAG",
+     "MISC",
+     "INSPECTABLE_TAG",
+     "ARC_CHK_SEAL",
+     "ARC_CHK_LETTER",
+     "ARC_CHK_SERIAL",
+     "ARC_CHK_COLOR",
+     "ARC_CHK_HUB",
+     "ARC_HW_V",
+     "IS_OWNED_TAG",
+     "BOUGHT_PRICE_TAG"
+    ],
+    "value": 2030,
+    "children": [
+     {
+      "id": "hw_gpu_mk3",
+      "name": "「棱镜」MK-III 光栅协处理器",
+      "value": 900,
+      "tags": [
+       "GAME_HARDWARE_TAG",
+       "GAME_GPU_TAG",
+       "MISC",
+       "INSPECTABLE_TAG",
+       "ARC_CHK_SEAL",
+       "ARC_CHK_LETTER",
+       "ARC_CHK_SERIAL",
+       "ARC_CHK_COLOR",
+       "ARC_CHK_HUB",
+       "ARC_HW_V",
+       "IS_OWNED_TAG"
+      ],
+      "cond": [
+       {
+        "cat": "CATEGORY_HW_CONDITION",
+        "featureId": "HW_CONDITION_TAG",
+        "display": "成色：全新件",
+        "publicDisplay": "-成色：全新件",
+        "identifier": "hwBrandNew",
+        "modValue": 0,
+        "modValueDisplay": 0
+       }
+      ]
+     },
+     {
+      "id": "hw_ram_128x",
+      "name": "光栈内存条 128X",
+      "value": 480,
+      "tags": [
+       "GAME_HARDWARE_TAG",
+       "GAME_RAM_TAG",
+       "MISC",
+       "INSPECTABLE_TAG",
+       "ARC_CHK_SEAL",
+       "ARC_CHK_LETTER",
+       "ARC_CHK_SERIAL",
+       "ARC_CHK_COLOR",
+       "ARC_CHK_HUB",
+       "ARC_HW_V",
+       "IS_OWNED_TAG"
+      ],
+      "cond": [
+       {
+        "cat": "CATEGORY_HW_CONDITION",
+        "featureId": "HW_CONDITION_TAG",
+        "display": "成色：全新件",
+        "publicDisplay": "-成色：全新件",
+        "identifier": "hwBrandNew",
+        "modValue": 0,
+        "modValueDisplay": 0
+       }
+      ]
+     }
+    ],
+    "childCount": 2
+   },
+   "value": 2030,
+   "baseValue": 650
+  },
+  {
+   "ok": true,
+   "failed": 0,
+   "inSlot": true,
+   "slotIndex": 2,
+   "slotItem": "hw_ram_128x (光栈内存条 128X)",
+   "slots": [
+    {
+     "i": 0,
+     "exists": true,
+     "child": "hw_gpu_mk3 (「棱镜」MK-III 光栅协处理器)",
+     "kind": "GameSlotInventory"
+    },
+    {
+     "i": 1,
+     "exists": true,
+     "child": "hw_ram_128x (光栈内存条 128X)",
+     "kind": "GameSlotInventory"
+    },
+    {
+     "i": 2,
+     "exists": true,
+     "child": "hw_ram_128x (光栈内存条 128X)",
+     "kind": "GameSlotInventory"
+    },
+    {
+     "i": 3,
+     "exists": false
+    }
+   ],
+   "console": {
+    "item": {
+     "id": "hw_console_refurb",
+     "name": "组装式游戏终端",
+     "value": 2672,
+     "owned": true,
+     "parent": "inv",
+     "sprite": "hw_console",
+     "fromMod": true,
+     "cond": [
+      {
+       "cat": "CATEGORY_HW_CONDITION",
+       "featureId": "HW_CONDITION_TAG",
+       "display": "成色：翻新件",
+       "publicDisplay": "-成色：全新件",
+       "identifier": "hwRefurbished",
+       "modValue": -40,
+       "modValueDisplay": -40
+      },
+      {
+       "cat": "ARC_CONSOLE_BUILD",
+       "featureId": "ARC_CONSOLE_BUILD_TAG",
+       "display": "配置：满配整机（运行稳定）",
+       "publicDisplay": "-配置：满配整机（运行稳定）",
+       "identifier": "ARC_CONSOLE_BUILD_TAG",
+       "modValue": 25,
+       "modValueDisplay": 25
+      }
+     ]
+    },
+    "features": [
+     {
+      "id": "HW_CONDITION_TAG",
+      "cat": "CATEGORY_HW_CONDITION",
+      "exposed": false,
+      "publicText": "-成色：全新件",
+      "actualText": "-成色：翻新件",
+      "fake": "hwBrandNew",
+      "real": "hwRefurbished",
+      "mod": 0,
+      "condDisplay": "成色：翻新件",
+      "condMod": -40
+     },
+     {
+      "id": "ARC_CONSOLE_BUILD_TAG",
+      "cat": "ARC_CONSOLE_BUILD",
+      "exposed": false,
+      "publicText": "-配置：满配整机（运行稳定）",
+      "actualText": "-配置：满配整机（运行稳定）",
+      "fake": "ARC_CONSOLE_BUILD_TAG",
+      "real": "ARC_CONSOLE_BUILD_TAG",
+      "mod": 25,
+      "condDisplay": "配置：满配整机（运行稳定）",
+      "condMod": 25
+     }
+    ],
+    "condition": [
+     {
+      "cat": "CATEGORY_HW_CONDITION",
+      "featureId": "HW_CONDITION_TAG",
+      "display": "成色：翻新件",
+      "publicDisplay": "-成色：全新件",
+      "identifier": "hwRefurbished",
+      "modValue": -40,
+      "modValueDisplay": -40
+     },
+     {
+      "cat": "ARC_CONSOLE_BUILD",
+      "featureId": "ARC_CONSOLE_BUILD_TAG",
+      "display": "配置：满配整机（运行稳定）",
+      "publicDisplay": "-配置：满配整机（运行稳定）",
+      "identifier": "ARC_CONSOLE_BUILD_TAG",
+      "modValue": 25,
+      "modValueDisplay": 25
+     }
+    ],
+    "tags": [
+     "GAME_HARDWARE_TAG",
+     "GAME_CONSOLE_TAG",
+     "MISC",
+     "INSPECTABLE_TAG",
+     "ARC_CHK_SEAL",
+     "ARC_CHK_LETTER",
+     "ARC_CHK_SERIAL",
+     "ARC_CHK_COLOR",
+     "ARC_CHK_HUB",
+     "ARC_HW_V",
+     "IS_OWNED_TAG",
+     "BOUGHT_PRICE_TAG"
+    ],
+    "value": 2672,
+    "children": [
+     {
+      "id": "hw_gpu_mk3",
+      "name": "「棱镜」MK-III 光栅协处理器",
+      "value": 900,
+      "tags": [
+       "GAME_HARDWARE_TAG",
+       "GAME_GPU_TAG",
+       "MISC",
+       "INSPECTABLE_TAG",
+       "ARC_CHK_SEAL",
+       "ARC_CHK_LETTER",
+       "ARC_CHK_SERIAL",
+       "ARC_CHK_COLOR",
+       "ARC_CHK_HUB",
+       "ARC_HW_V",
+       "IS_OWNED_TAG"
+      ],
+      "cond": [
+       {
+        "cat": "CATEGORY_HW_CONDITION",
+        "featureId": "HW_CONDITION_TAG",
+        "display": "成色：全新件",
+        "publicDisplay": "-成色：全新件",
+        "identifier": "hwBrandNew",
+        "modValue": 0,
+        "modValueDisplay": 0
+       }
+      ]
+     },
+     {
+      "id": "hw_ram_128x",
+      "name": "光栈内存条 128X",
+      "value": 480,
+      "tags": [
+       "GAME_HARDWARE_TAG",
+       "GAME_RAM_TAG",
+       "MISC",
+       "INSPECTABLE_TAG",
+       "ARC_CHK_SEAL",
+       "ARC_CHK_LETTER",
+       "ARC_CHK_SERIAL",
+       "ARC_CHK_COLOR",
+       "ARC_CHK_HUB",
+       "ARC_HW_V",
+       "IS_OWNED_TAG"
+      ],
+      "cond": [
+       {
+        "cat": "CATEGORY_HW_CONDITION",
+        "featureId": "HW_CONDITION_TAG",
+        "display": "成色：全新件",
+        "publicDisplay": "-成色：全新件",
+        "identifier": "hwBrandNew",
+        "modValue": 0,
+        "modValueDisplay": 0
+       }
+      ]
+     },
+     {
+      "id": "hw_ram_128x",
+      "name": "光栈内存条 128X",
+      "value": 480,
+      "tags": [
+       "GAME_HARDWARE_TAG",
+       "GAME_RAM_TAG",
+       "MISC",
+       "INSPECTABLE_TAG",
+       "ARC_CHK_SEAL",
+       "ARC_CHK_LETTER",
+       "ARC_CHK_SERIAL",
+       "ARC_CHK_COLOR",
+       "ARC_CHK_HUB",
+       "ARC_HW_V",
+       "IS_OWNED_TAG"
+      ],
+      "cond": [
+       {
+        "cat": "CATEGORY_HW_CONDITION",
+        "featureId": "HW_CONDITION_TAG",
+        "display": "成色：全新件",
+        "publicDisplay": "-成色：全新件",
+        "identifier": "hwBrandNew",
+        "modValue": 0,
+        "modValueDisplay": 0
+       }
+      ]
+     }
+    ],
+    "childCount": 3
+   },
+   "value": 2672,
+   "baseValue": 650
+  }
+ ],
+ "after": {
+  "value": 2672,
+  "displays": [
+   null,
+   "配置：满配整机（运行稳定）"
+  ],
+  "console": {
+   "item": {
+    "id": "hw_console_refurb",
+    "name": "组装式游戏终端",
+    "value": 2672,
+    "owned": true,
+    "parent": "inv",
+    "sprite": "hw_console",
+    "fromMod": true,
+    "cond": [
+     {
+      "cat": "CATEGORY_HW_CONDITION",
+      "featureId": "HW_CONDITION_TAG",
+      "display": "成色：翻新件",
+      "publicDisplay": "-成色：全新件",
+      "identifier": "hwRefurbished",
+      "modValue": -40,
+      "modValueDisplay": -40
+     },
+     {
+      "cat": "ARC_CONSOLE_BUILD",
+      "featureId": "ARC_CONSOLE_BUILD_TAG",
+      "display": "配置：满配整机（运行稳定）",
+      "publicDisplay": "-配置：满配整机（运行稳定）",
+      "identifier": "ARC_CONSOLE_BUILD_TAG",
+      "modValue": 25,
+      "modValueDisplay": 25
+     }
+    ]
+   },
+   "features": [
+    {
+     "id": "HW_CONDITION_TAG",
+     "cat": "CATEGORY_HW_CONDITION",
+     "exposed": false,
+     "publicText": "-成色：全新件",
+     "actualText": "-成色：翻新件",
+     "fake": "hwBrandNew",
+     "real": "hwRefurbished",
+     "mod": 0,
+     "condDisplay": "成色：翻新件",
+     "condMod": -40
+    },
+    {
+     "id": "ARC_CONSOLE_BUILD_TAG",
+     "cat": "ARC_CONSOLE_BUILD",
+     "exposed": false,
+     "publicText": "-配置：满配整机（运行稳定）",
+     "actualText": "-配置：满配整机（运行稳定）",
+     "fake": "ARC_CONSOLE_BUILD_TAG",
+     "real": "ARC_CONSOLE_BUILD_TAG",
+     "mod": 25,
+     "condDisplay": "配置：满配整机（运行稳定）",
+     "condMod": 25
+    }
+   ],
+   "condition": [
+    {
+     "cat": "CATEGORY_HW_CONDITION",
+     "featureId": "HW_CONDITION_TAG",
+     "display": "成色：翻新件",
+     "publicDisplay": "-成色：全新件",
+     "identifier": "hwRefurbished",
+     "modValue": -40,
+     "modValueDisplay": -40
+    },
+    {
+     "cat": "ARC_CONSOLE_BUILD",
+     "featureId": "ARC_CONSOLE_BUILD_TAG",
+     "display": "配置：满配整机（运行稳定）",
+     "publicDisplay": "-配置：满配整机（运行稳定）",
+     "identifier": "ARC_CONSOLE_BUILD_TAG",
+     "modValue": 25,
+     "modValueDisplay": 25
+    }
+   ],
+   "tags": [
+    "GAME_HARDWARE_TAG",
+    "GAME_CONSOLE_TAG",
+    "MISC",
+    "INSPECTABLE_TAG",
+    "ARC_CHK_SEAL",
+    "ARC_CHK_LETTER",
+    "ARC_CHK_SERIAL",
+    "ARC_CHK_COLOR",
+    "ARC_CHK_HUB",
+    "ARC_HW_V",
+    "IS_OWNED_TAG",
+    "BOUGHT_PRICE_TAG"
+   ],
+   "value": 2672,
+   "children": [
+    {
+     "id": "hw_gpu_mk3",
+     "name": "「棱镜」MK-III 光栅协处理器",
+     "value": 900,
+     "tags": [
+      "GAME_HARDWARE_TAG",
+      "GAME_GPU_TAG",
+      "MISC",
+      "INSPECTABLE_TAG",
+      "ARC_CHK_SEAL",
+      "ARC_CHK_LETTER",
+      "ARC_CHK_SERIAL",
+      "ARC_CHK_COLOR",
+      "ARC_CHK_HUB",
+      "ARC_HW_V",
+      "IS_OWNED_TAG"
+     ],
+     "cond": [
+      {
+       "cat": "CATEGORY_HW_CONDITION",
+       "featureId": "HW_CONDITION_TAG",
+       "display": "成色：全新件",
+       "publicDisplay": "-成色：全新件",
+       "identifier": "hwBrandNew",
+       "modValue": 0,
+       "modValueDisplay": 0
+      }
+     ]
+    },
+    {
+     "id": "hw_ram_128x",
+     "name": "光栈内存条 128X",
+     "value": 480,
+     "tags": [
+      "GAME_HARDWARE_TAG",
+      "GAME_RAM_TAG",
+      "MISC",
+      "INSPECTABLE_TAG",
+      "ARC_CHK_SEAL",
+      "ARC_CHK_LETTER",
+      "ARC_CHK_SERIAL",
+      "ARC_CHK_COLOR",
+      "ARC_CHK_HUB",
+      "ARC_HW_V",
+      "IS_OWNED_TAG"
+     ],
+     "cond": [
+      {
+       "cat": "CATEGORY_HW_CONDITION",
+       "featureId": "HW_CONDITION_TAG",
+       "display": "成色：全新件",
+       "publicDisplay": "-成色：全新件",
+       "identifier": "hwBrandNew",
+       "modValue": 0,
+       "modValueDisplay": 0
+      }
+     ]
+    },
+    {
+     "id": "hw_ram_128x",
+     "name": "光栈内存条 128X",
+     "value": 480,
+     "tags": [
+      "GAME_HARDWARE_TAG",
+      "GAME_RAM_TAG",
+      "MISC",
+      "INSPECTABLE_TAG",
+      "ARC_CHK_SEAL",
+      "ARC_CHK_LETTER",
+      "ARC_CHK_SERIAL",
+      "ARC_CHK_COLOR",
+      "ARC_CHK_HUB",
+      "ARC_HW_V",
+      "IS_OWNED_TAG"
+     ],
+     "cond": [
+      {
+       "cat": "CATEGORY_HW_CONDITION",
+       "featureId": "HW_CONDITION_TAG",
+       "display": "成色：全新件",
+       "publicDisplay": "-成色：全新件",
+       "identifier": "hwBrandNew",
+       "modValue": 0,
+       "modValueDisplay": 0
+      }
+     ]
+    }
+   ],
+   "childCount": 3
+  },
+  "slots": [
+   {
+    "i": 0,
+    "exists": true,
+    "child": "hw_gpu_mk3 (「棱镜」MK-III 光栅协处理器)",
+    "kind": "GameSlotInventory"
+   },
+   {
+    "i": 1,
+    "exists": true,
+    "child": "hw_ram_128x (光栈内存条 128X)",
+    "kind": "GameSlotInventory"
+   },
+   {
+    "i": 2,
+    "exists": true,
+    "child": "hw_ram_128x (光栈内存条 128X)",
+    "kind": "GameSlotInventory"
+   },
+   {
+    "i": 3,
+    "exists": false
+   }
+  ]
+ },
+ "math": {
+  "base": 650,
+  "childValue": 1860,
+  "modValue": 25,
+  "actual": 2672
+ },
+ "shot": {
+  "name": "04_console_assembly.png",
+  "path": "D:\\0TavernWeave\\probably-stolen\\shots\\arcade_v020\\04_console_assembly.png",
+  "width": 1920,
+  "height": 1080,
+  "bytes": 809833,
+  "probeWidth": 1920,
+  "probeHeight": 1080,
+  "nonBlackPermille": 1000,
+  "sprite": "sw_sad",
+  "line": null
+ },
+ "shot2": {
+  "name": "04b_console_condition.png",
+  "path": "D:\\0TavernWeave\\probably-stolen\\shots\\arcade_v020\\04b_console_condition.png",
+  "width": 1920,
+  "height": 1080,
+  "bytes": 607280,
+  "probeWidth": 1920,
+  "probeHeight": 1080,
+  "nonBlackPermille": 1000,
+  "sprite": "sw_sad",
+  "line": null
+ }
+}

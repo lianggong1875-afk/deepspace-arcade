@@ -1,0 +1,109 @@
+using System;
+using HarmonyLib;
+
+namespace DeepSpaceArcade
+{
+    /// <summary>
+    /// 让「鉴定助手（AppraisalAssistant）」认得游戏光盘与显卡内存。
+    ///
+    /// 那个模组里 SafeReadings.AuthenticityType 只认三个原版 tag
+    /// （INS_INJECTOR_TAG / CIGARETTE_TAG / FOOD_STAMP_TAG），我们这两类是第 4、第 5 类，
+    /// 于是它一律回 "不适用"。这里在它的分派函数上开两个 Prefix：
+    ///   · AuthenticityType 返回一个合法槽位，让它的"真假鉴定"窗口敢开；
+    ///   · Authenticity 直接给我们的判定文字（正品 / 仿冒 / 全新 / 翻新）。
+    ///
+    /// 用反射拿类型，模组没装也不会报错。
+    /// </summary>
+    internal static class ArcAppraisalCompat
+    {
+        internal static Type SafeReadingsType()
+        {
+            try { return Type.GetType("AppraisalAssistant.SafeReadings, AppraisalAssistant"); }
+            catch { return null; }
+        }
+
+        /// <summary>光盘 / 硬件的真伪判定文字。</summary>
+        internal static string Verdict(GameItem item)
+        {
+            try
+            {
+                if (ArcDiscs.IsDisc(item))
+                {
+                    ItemFeature f = item.FindItemFeatureByCategory(ArcDiscs.CategoryLicense);
+                    if (f == null || f.realCondition == null) return "未知";
+                    return f.realCondition.identifier == ArcDiscs.CondGenuine ? "正品" : "仿冒";
+                }
+                if (ArcHardware.IsHardware(item))
+                {
+                    ItemFeature f = item.FindItemFeatureByCategory(ArcHardware.CategoryCondition);
+                    if (f == null || f.realCondition == null) return "未知";
+                    return f.realCondition.identifier == ArcHardware.CondNew ? "全新" : "翻新";
+                }
+            }
+            catch (Exception e) { ArcLog.Warn("Verdict failed: " + e.Message); }
+            return null;
+        }
+
+        internal static bool IsOurs(GameItem item)
+        {
+            try
+            {
+                return item != null && (ArcDiscs.IsDisc(item) || ArcHardware.IsHardware(item));
+            }
+            catch { return false; }
+        }
+    }
+
+    /// <summary>把 AuthenticityType 的返回值改成合法槽位，让它肯把真假鉴定窗口打开。</summary>
+    [HarmonyPatch]
+    internal static class ArcAppraisalAuthTypePatch
+    {
+        private static System.Reflection.MethodBase Target()
+        {
+            Type t = ArcAppraisalCompat.SafeReadingsType();
+            if (t == null) return null;
+            return AccessTools.Method(t, "AuthenticityType");
+        }
+
+        private static bool Prepare() { return Target() != null; }
+        private static System.Reflection.MethodBase TargetMethod() { return Target(); }
+
+        private static bool Prefix(GameItem item, ref int __result)
+        {
+            try
+            {
+                if (!ArcAppraisalCompat.IsOurs(item)) return true;
+                __result = 1;   // 借一个合法槽位
+                return false;
+            }
+            catch { return true; }
+        }
+    }
+
+    /// <summary>把真假鉴定那一栏的文字换成我们自己的判定。</summary>
+    [HarmonyPatch]
+    internal static class ArcAppraisalAuthPatch
+    {
+        private static System.Reflection.MethodBase Target()
+        {
+            Type t = ArcAppraisalCompat.SafeReadingsType();
+            if (t == null) return null;
+            return AccessTools.Method(t, "Authenticity");
+        }
+
+        private static bool Prepare() { return Target() != null; }
+        private static System.Reflection.MethodBase TargetMethod() { return Target(); }
+
+        private static bool Prefix(GameItem item, ref string __result)
+        {
+            try
+            {
+                string v = ArcAppraisalCompat.Verdict(item);
+                if (v == null) return true;
+                __result = v;
+                return false;
+            }
+            catch { return true; }
+        }
+    }
+}

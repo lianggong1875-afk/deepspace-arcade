@@ -1,0 +1,219 @@
+# -*- coding: utf-8 -*-
+"""放大镜检视的两套图层。
+
+B 层（烘焙进底图）：正常的光盘结构 —— 全息防伪环、内圈序列号、边缘微缩字带。
+C 层（独立透明图）：对应的缺陷 —— 断口 / 重号 / 断字 / 偏色 / 毛刺。
+
+几何统一（与 gen_hi_discs.py 一致）：
+  CX=CY=128  R_OUT=122  R_LABEL=46  R_HOLE=15
+  序列号压印 R=52..58   全息防伪环 R=62..67   微缩字带 R=104..108
+"""
+import math
+import os
+import sys
+
+from PIL import Image
+
+D = r'D:\0TavernWeave\probably-stolen\mods\arcade\Textures\Items'
+SH = r'D:\0TavernWeave\probably-stolen\shots'
+S = 256
+CX = CY = 128.0
+R_OUT, R_LABEL, R_HOLE = 122.0, 46.0, 15.0
+R_SERIAL = (26.0, 33.0)
+R_SEAL = (66.0, 69.0)   # 收细，别压住封面主体
+R_MICRO = (109.0, 114.0)
+
+C_OUTLINE = (41, 34, 52, 255)
+C_SEAL_A = (96, 224, 206, 255)
+C_SEAL_B = (240, 210, 130, 255)
+C_SERIAL = (232, 236, 244, 255)
+C_MICRO = (226, 232, 240, 255)
+C_BAD = (12, 6, 14, 255)
+C_MAGENTA = (206, 62, 214, 255)
+
+
+def in_disc(d):
+    return d <= R_OUT
+
+
+# ---------------------------------------------------------------- B 层：正常结构
+def bake_normal(im):
+    px = im.load()
+    # --- 全息防伪环：交替斜纹 ---
+    r0, r1 = R_SEAL
+    for y in range(S):
+        for x in range(S):
+            d = math.hypot(x + 0.5 - CX, y + 0.5 - CY)
+            if not (r0 <= d <= r1):
+                continue
+            if d < r0 + 0.8 or d > r1 - 0.8:
+                px[x, y] = C_OUTLINE
+                continue
+            ang = math.atan2(y + 0.5 - CY, x + 0.5 - CX)
+            band = math.sin(ang * 46.0)
+            px[x, y] = C_SEAL_A if band > 0 else C_SEAL_B
+    # --- 内圈序列号压印：一圈短横条 ---
+    r0, r1 = R_SERIAL
+    for k in range(24):
+        a0 = -math.pi / 2 + k * (2 * math.pi / 24)
+        for t in range(3):
+            a = a0 + (t - 1) * 0.012
+            for rr in range(int(r0), int(r1) + 1):
+                x = int(round(CX + math.cos(a) * rr))
+                y = int(round(CY + math.sin(a) * rr))
+                if 0 <= x < S and 0 <= y < S:
+                    px[x, y] = C_SERIAL
+    # --- 边缘微缩字带：一圈细点 ---
+    r0, r1 = R_MICRO
+    for k in range(150):
+        a = -math.pi / 2 + k * (2 * math.pi / 150)
+        for rr in (r0 + 1.0, r1 - 1.0):
+            x = int(round(CX + math.cos(a) * rr))
+            y = int(round(CY + math.sin(a) * rr))
+            if 0 <= x < S and 0 <= y < S:
+                px[x, y] = C_MICRO
+    return im
+
+
+# ---------------------------------------------------------------- C 层：缺陷
+def layer_seal_break():
+    """防伪环断口：--30°~+40° 那一段被二次印刷盖掉，露出灰底和锯齿边。"""
+    im = Image.new('RGBA', (S, S), (0, 0, 0, 0))
+    px = im.load()
+    r0, r1 = R_SEAL
+    a0, a1 = math.radians(-42), math.radians(52)
+    for y in range(S):
+        for x in range(S):
+            d = math.hypot(x + 0.5 - CX, y + 0.5 - CY)
+            if not (r0 - 1 <= d <= r1 + 1):
+                continue
+            ang = math.atan2(y + 0.5 - CY, x + 0.5 - CX)
+            if not (a0 <= ang <= a1):
+                continue
+            # 整段缺口填亮红：盘面本身是深色，光填黑根本看不出来
+            px[x, y] = (240, 72, 78, 255) if int(d * 2.5) % 2 else (150, 26, 32, 255)
+    return im
+
+
+def layer_serial_dup():
+    """序列号重号：把某一段条码整段复制到对称位置，两段一模一样。"""
+    im = Image.new('RGBA', (S, S), (0, 0, 0, 0))
+    px = im.load()
+    r0, r1 = R_SERIAL
+    for base in (-math.pi / 2, math.pi / 2):
+        for k in range(24):
+            a0 = base + k * (2 * math.pi / 24)
+            for t in range(3):
+                a = a0 + (t - 1) * 0.012
+                for rr in range(int(r0), int(r1) + 1):
+                    x = int(round(CX + math.cos(a) * rr))
+                    y = int(round(CY + math.sin(a) * rr))
+                    if 0 <= x < S and 0 <= y < S:
+                        px[x, y] = C_MAGENTA if t == 1 else C_SERIAL
+    return im
+
+
+def layer_letter_break():
+    """微缩字带断字：右上 25° 扇区整段没了，旁边几个点错位。"""
+    im = Image.new('RGBA', (S, S), (0, 0, 0, 0))
+    px = im.load()
+    r0, r1 = R_MICRO
+    a0, a1 = math.radians(-96), math.radians(-18)
+    for k in range(60):
+        a = a0 + (a1 - a0) * k / 59.0
+        for rr in (r0 + 1.0, r1 - 1.0):
+            x = int(round(CX + math.cos(a) * rr))
+            y = int(round(CY + math.sin(a) * rr))
+            if 0 <= x < S and 0 <= y < S:
+                px[x, y] = (236, 64, 72, 255) if k % 3 == 0 else C_BAD
+    # 错位的几个点（偏移出带外）
+    for k in range(6):
+        a = a0 + (a1 - a0) * (k + 0.5) / 6.0
+        rr = r1 + 4.0
+        x = int(round(CX + math.cos(a) * rr))
+        y = int(round(CY + math.sin(a) * rr))
+        if 0 <= x < S and 0 <= y < S:
+            px[x, y] = C_MAGENTA
+    return im
+
+
+def layer_color_cast():
+    """印刷偏色：整盘罩一层品红，外圈更浓。"""
+    im = Image.new('RGBA', (S, S), (0, 0, 0, 0))
+    px = im.load()
+    for y in range(S):
+        for x in range(S):
+            d = math.hypot(x + 0.5 - CX, y + 0.5 - CY)
+            if d > R_OUT - 2:
+                continue
+            k = 0.30 + 0.30 * max(0.0, (d - R_LABEL) / (R_OUT - R_LABEL))
+            px[x, y] = (C_MAGENTA[0], C_MAGENTA[1], C_MAGENTA[2], int(255 * k))
+    return im
+
+
+def layer_hub_burr():
+    """中心孔倒角毛刺：孔缘一圈不规则黑点 + 内侧暗环。"""
+    im = Image.new('RGBA', (S, S), (0, 0, 0, 0))
+    px = im.load()
+    for y in range(S):
+        for x in range(S):
+            d = math.hypot(x + 0.5 - CX, y + 0.5 - CY)
+            if not (R_HOLE + 2 <= d <= R_HOLE + 13):
+                continue
+            ang = math.atan2(y + 0.5 - CY, x + 0.5 - CX)
+            n = math.sin(ang * 26.0) * math.cos(ang * 7.0)
+            if n > 0.30 or (d < R_HOLE + 6):
+                px[x, y] = (236, 64, 72, 255) if n > 0.72 else C_BAD
+    return im
+
+
+LAYERS = {
+    'gd_def_seal': layer_seal_break,
+    'gd_def_letter': layer_letter_break,
+    'gd_def_serial': layer_serial_dup,
+    'gd_def_color': layer_color_cast,
+    'gd_def_hub': layer_hub_burr,
+}
+
+
+if __name__ == '__main__':
+    mode = sys.argv[1] if len(sys.argv) > 1 else 'all'
+    if mode in ('all', 'bake'):
+        baked = 0
+        for f in sorted(os.listdir(D)):
+            if not f.startswith('gd_hi_') or not f.endswith('.png'):
+                continue
+            p = os.path.join(D, f)
+            im = Image.open(p).convert('RGBA')
+            bake_normal(im).save(p)
+            baked += 1
+            print('  baked normal structure ->', f)
+        print('baked', baked)
+    if mode in ('all', 'layers'):
+        for name, fn in LAYERS.items():
+            fn().save(os.path.join(D, name + '.png'))
+            print('  layer ->', name + '.png')
+
+    # 预览：底图 + 每种缺陷各一张
+    his = [f for f in sorted(os.listdir(D)) if f.startswith('gd_hi_')]
+    if his:
+        base = Image.open(os.path.join(D, his[7] if len(his) > 7 else his[0])).convert('RGBA')
+        tiles = [('底图（正常结构）', base)] + [(k, Image.open(os.path.join(D, k + '.png')).convert('RGBA'))
+                                            for k in LAYERS]
+        Z = 2
+        sheet = Image.new('RGBA', (S * Z * 3 + 40, S * Z * 2 + 50), (30, 28, 38, 255))
+        from PIL import ImageDraw, ImageFont
+        dr = ImageDraw.Draw(sheet)
+        fnt = ImageFont.truetype('C:\\Windows\\Fonts\\msyhbd.ttc', 17)
+        for i, (lbl, im) in enumerate(tiles):
+            comp = Image.new('RGBA', (S, S), (0, 0, 0, 0))
+            comp.alpha_composite(base)
+            comp.alpha_composite(im)
+            bg = Image.new('RGBA', (S * Z, S * Z), (78, 74, 94, 255))
+            bg.alpha_composite(comp.resize((S * Z, S * Z), Image.LANCZOS))
+            x = 10 + (i % 3) * (S * Z + 10)
+            y = 10 + (i // 3) * (S * Z + 22)
+            sheet.alpha_composite(bg, (x, y))
+            dr.text((x + 2, y + S * Z + 2), lbl, font=fnt, fill=(238, 235, 246, 255))
+        sheet.save(os.path.join(SH, 'inspect-layers.png'))
+        print('preview -> shots/inspect-layers.png')

@@ -1,0 +1,105 @@
+{
+ "checks": [
+  {
+   "name": "neutral 态 = sw_portrait",
+   "ok": true,
+   "detail": "sw_portrait"
+  },
+  {
+   "name": "afraid 态 = sw_afraid",
+   "ok": true,
+   "detail": "sw_afraid"
+  },
+  {
+   "name": "happy 态 = sw_happy",
+   "ok": true,
+   "detail": "sw_happy"
+  },
+  {
+   "name": "sad 态 = sw_sad",
+   "ok": true,
+   "detail": "sw_sad"
+  },
+  {
+   "name": "立绘 FilterMode == Point",
+   "ok": true,
+   "detail": "Point"
+  },
+  {
+   "name": "立绘 mipmapCount == 1",
+   "ok": true,
+   "detail": 1
+  },
+  {
+   "name": "立绘 crisp == true",
+   "ok": true,
+   "detail": true
+  }
+ ],
+ "states": {
+  "neutral": {
+   "name": "v3_03a_sw_neutral.png",
+   "path": "D:\\0TavernWeave\\probably-stolen\\shots\\arcade_v020_v3\\v3_03a_sw_neutral.png",
+   "width": 1920,
+   "height": 1080,
+   "bytes": 815418,
+   "probeWidth": 1920,
+   "probeHeight": 1080,
+   "nonBlackPermille": 1000,
+   "sprite": "sw_portrait",
+   "line": "还在营业啊？不错嘛，看来没在第一关扑街。呐，刚截胡的一批电子货，趁空间站海关还没改校验码，赶紧挑。"
+  },
+  "afraid": {
+   "name": "v3_03d_sw_afraid.png",
+   "path": "D:\\0TavernWeave\\probably-stolen\\shots\\arcade_v020_v3\\v3_03d_sw_afraid.png",
+   "width": 1920,
+   "height": 1080,
+   "bytes": 299805,
+   "probeWidth": 1920,
+   "probeHeight": 1080,
+   "nonBlackPermille": 1000,
+   "sprite": "sw_afraid",
+   "line": "冷静点！你这一枪轰过来，以后全空间站就没人给你供母盘芯片了！"
+  },
+  "happy": {
+   "name": "v3_03b_sw_happy.png",
+   "path": "D:\\0TavernWeave\\probably-stolen\\shots\\arcade_v020_v3\\v3_03b_sw_happy.png",
+   "width": 1920,
+   "height": 1080,
+   "bytes": 804842,
+   "probeWidth": 1920,
+   "probeHeight": 1080,
+   "nonBlackPermille": 1000,
+   "sprite": "sw_happy",
+   "line": null
+  },
+  "sad": {
+   "name": "v3_03c_sw_sad.png",
+   "path": "D:\\0TavernWeave\\probably-stolen\\shots\\arcade_v020_v3\\v3_03c_sw_sad.png",
+   "width": 1920,
+   "height": 1080,
+   "bytes": 820389,
+   "probeWidth": 1920,
+   "probeHeight": 1080,
+   "nonBlackPermille": 1000,
+   "sprite": "sw_sad",
+   "line": "我来清背包了。这趟从货运舰暗舱里顺出来不少好东西，刻录耗材、母盘芯片还有几件拆机硬件都在桌上，挑你用得上的拿。"
+  }
+ },
+ "spriteinfo_states": {
+  "ok": true,
+  "spriteName": "sw_sad",
+  "filterMode": "Point",
+  "mipmapCount": 1,
+  "wrapMode": "Clamp",
+  "width": 796,
+  "height": 1088,
+  "anisoLevel": 1,
+  "crisp": true,
+  "spriteWorld": {
+   "x": 1.1266911,
+   "y": 1.54
+  },
+  "dealt": false
+ }
+}

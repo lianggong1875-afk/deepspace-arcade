@@ -1,0 +1,184 @@
+{
+ "refurb": {
+  "ok": true,
+  "target": {
+   "id": "hw_gpu_mk3_refurb",
+   "name": "「棱镜」MK-III 光栅协处理器",
+   "value": 900,
+   "owned": true,
+   "parent": "inv",
+   "sprite": "hw_gpu_mk3",
+   "fromMod": true,
+   "cond": [
+    {
+     "cat": "CATEGORY_HW_CONDITION",
+     "featureId": "HW_CONDITION_TAG",
+     "display": "成色：整备良品",
+     "publicDisplay": "-成色：整备良品",
+     "identifier": "hwBrandNew",
+     "modValue": 0,
+     "modValueDisplay": 0
+    }
+   ]
+  },
+  "before": [
+   {
+    "cat": "CATEGORY_HW_CONDITION",
+    "featureId": "HW_CONDITION_TAG",
+    "display": "成色：翻新件",
+    "publicDisplay": "-成色：全新件",
+    "identifier": "hwRefurbished",
+    "modValue": -40,
+    "modValueDisplay": -40
+   }
+  ],
+  "after": [
+   {
+    "cat": "CATEGORY_HW_CONDITION",
+    "featureId": "HW_CONDITION_TAG",
+    "display": "成色：整备良品",
+    "publicDisplay": "-成色：整备良品",
+    "identifier": "hwBrandNew",
+    "modValue": 0,
+    "modValueDisplay": 0
+   }
+  ],
+  "stillRefurb": false,
+  "mayTarget": true,
+  "canTarget": true,
+  "used": true,
+  "kitBeforeCount": 1,
+  "kitAfterCount": 1,
+  "kitConsumed": false,
+  "kitStillOwned": true,
+  "kitsBeforeGive": 5,
+  "kitsAfterUse": 5,
+  "exposeChecks": [
+   {
+    "tag": "ARC_CHK_SEAL",
+    "value": 0
+   },
+   {
+    "tag": "ARC_CHK_LETTER",
+    "value": 0
+   },
+   {
+    "tag": "ARC_CHK_SERIAL",
+    "value": 0
+   },
+   {
+    "tag": "ARC_CHK_COLOR",
+    "value": 0
+   },
+   {
+    "tag": "ARC_CHK_HUB",
+    "value": 0
+   }
+  ],
+  "value": 900
+ },
+ "shot_refurb": {
+  "name": "05_refurb_kit_result.png",
+  "path": "D:\\0TavernWeave\\probably-stolen\\shots\\arcade_v020\\05_refurb_kit_result.png",
+  "width": 1920,
+  "height": 1080,
+  "bytes": 648075,
+  "probeWidth": 1920,
+  "probeHeight": 1080,
+  "nonBlackPermille": 1000,
+  "sprite": "sw_sad",
+  "line": null
+ },
+ "polish": {
+  "ok": true,
+  "rolls": 3,
+  "disc": {
+   "id": "gd_p_blackape",
+   "name": "黑猿：斗战（盒装正版）",
+   "value": 190,
+   "owned": true,
+   "parent": "inv",
+   "sprite": "gd_box_blackape",
+   "fromMod": true,
+   "cond": [
+    {
+     "cat": "CATEGORY_GAME_LICENSE",
+     "featureId": "GAME_LICENSE_TAG",
+     "display": "版权标识：仿冒",
+     "publicDisplay": "-版权标识：正品",
+     "identifier": "counterfeitStamp",
+     "modValue": -65,
+     "modValueDisplay": -65
+    },
+    {
+     "cat": "CATEGORY_GAME_DEFECT",
+     "featureId": "GAME_DEFECT_TAG_2",
+     "display": "外观：无防伪标",
+     "publicDisplay": "-外观：完好",
+     "identifier": "gd_defect_2",
+     "modValue": 0,
+     "modValueDisplay": 0
+    },
+    {
+     "cat": "CATEGORY_DISC_WEAR",
+     "featureId": "DISC_WEAR_TAG",
+     "display": "盘面：完好如新",
+     "publicDisplay": "-盘面：完好如新",
+     "identifier": "discMint",
+     "modValue": 0,
+     "modValueDisplay": 0
+    }
+   ]
+  },
+  "wearBefore": 1,
+  "wearAfter": 0,
+  "before": {
+   "display": "成色：二手",
+   "realId": "discSecondhand",
+   "publicText": "-成色：二手",
+   "modValue": -30
+  },
+  "after": {
+   "display": "盘面：完好如新",
+   "realId": "discMint",
+   "publicText": "-盘面：完好如新",
+   "modValue": 0
+  },
+  "pirateBefore": true,
+  "pirateAfter": true,
+  "mayTarget": true,
+  "canTarget": true,
+  "used": true,
+  "polishBeforeCount": 1,
+  "polishAfterCount": 1,
+  "polishedGone": false,
+  "polishStillOwned": true,
+  "polishBeforeGive": 2,
+  "polishAfterUse": 2,
+  "value": 190
+ },
+ "shot_polish": {
+  "name": "05b_disc_polish_result.png",
+  "path": "D:\\0TavernWeave\\probably-stolen\\shots\\arcade_v020\\05b_disc_polish_result.png",
+  "width": 1920,
+  "height": 1080,
+  "bytes": 679161,
+  "probeWidth": 1920,
+  "probeHeight": 1080,
+  "nonBlackPermille": 1000,
+  "sprite": "sw_sad",
+  "line": null
+ },
+ "shot_consumables": {
+  "name": "05c_consumables_inspect.png",
+  "path": "D:\\0TavernWeave\\probably-stolen\\shots\\arcade_v020\\05c_consumables_inspect.png",
+  "width": 1920,
+  "height": 1080,
+  "bytes": 611433,
+  "probeWidth": 1920,
+  "probeHeight": 1080,
+  "nonBlackPermille": 1000,
+  "sprite": "sw_sad",
+  "line": null
+ }
+}

@@ -1,0 +1,307 @@
+# -*- coding: utf-8 -*-
+"""v0.2.0-fixed 真机复验主脚本（分阶段执行）。
+
+用法：python verify_fixed.py attach | f01 | f02 | f03 | f04 | f05 | cleanup
+每一步都只做必要的动作，失败即停，不猜。
+"""
+import json
+import os
+import sys
+import time
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+sys.path.insert(0, HERE)
+import fixed_live as L   # noqa: E402
+from mcp_cli import q    # noqa: E402
+
+
+def j(obj):
+    return json.dumps(obj, ensure_ascii=False)
+
+
+def attach():
+    sid, wid = L.attach()
+    print("session:", sid, "world:", wid)
+    print("winstate:", j(L.probe("winstate")))
+    print("runbg   :", j(L.probe("runbg")))
+    print("status  :", j({k: v for k, v in L.probe("status").items()
+                          if k in ("day", "cash", "saveSlot", "storeState", "current", "currentSprite", "screen")}))
+    print("spriteinfo:", j(L.probe("spriteinfo")))
+
+
+def spawn_supply():
+    """把银狼（每周供货那条线）拉到柜台并让她的货上桌。"""
+    print("sw supply:", j(L.probe("sw supply")))
+    L.wait(1.5)
+    print("dlg:", j(L.probe("dlg")))
+    # 把她开场那两句对话过完，别挡着柜台
+    for _ in range(6):
+        r = L.probe("step 1")
+        d = r.get("dialog") or {}
+        if not d.get("active"):
+            break
+        L.wait(0.2)
+    print("after step, dlg:", j(L.probe("dlg")))
+    print("front:", j(L.probe("status").get("front")))
+
+
+def f02_neutral():
+    print("\n=== fix_02 银狼默认像素立绘锐利度 ===")
+    info = L.probe("spriteinfo")
+    print("spriteinfo:", j(info))
+    L.step("柜台立绘是 sw_portrait", info.get("spriteName") == "sw_portrait", info.get("spriteName"))
+    L.step("filterMode == Point", info.get("filterMode") == "Point", info.get("filterMode"))
+    L.step("mipmapCount == 1", info.get("mipmapCount") == 1, info.get("mipmapCount"))
+    L.step("wrapMode == Clamp", info.get("wrapMode") == "Clamp", info.get("wrapMode"))
+    L.step("crisp 总判据为真", info.get("crisp") is True, info.get("crisp"))
+    rec = L.shot("fix_02_sw_crisp_neutral")
+    L.step("截图里柜台立绘就是 sw_portrait", rec.get("sprite") == "sw_portrait", rec.get("sprite"))
+
+
+def f01_counter_and_tooltips():
+    print("\n=== fix_01 供货满桌 100% 高清图标 + 两件货的 Tooltip ===")
+    audit = L.probe("counteraudit")
+    print("counteraudit:", j({k: audit.get(k) for k in ("count", "blankNames", "unresolvedSprites")}))
+    L.step("柜台有货（>=6 件）", (audit.get("count") or 0) >= 6, audit.get("count"))
+    L.step("零件「名字为空」的占位物品", audit.get("blankNames") == 0, audit.get("blankNames"))
+    L.step("零件「贴图解析不到」的紫色问号", audit.get("unresolvedSprites") == 0, audit.get("unresolvedSprites"))
+    bad_types = []
+    for it in audit.get("items") or []:
+        for t in it.get("typeLabels") or []:
+            if t.get("translationError"):
+                bad_types.append((it.get("id"), t))
+    L.step("柜台所有物品类型标签零 Translation Error", not bad_types, bad_types[:3])
+    print("   物品清单:")
+    for it in audit.get("items") or []:
+        labels = ",".join("[%s]" % (t.get("label") or "?") for t in (it.get("typeLabels") or []))
+        print("     %-22s %-28s %s" % (it.get("id") or "?", (it.get("name") or "?")[:28], labels))
+
+    # 1) 光盘刻录机（悬停提示必须同帧抓，否则会被 mousePosition 判定藏起来）
+    tt = L.probe("tooltip arc_burner 1 1180 640")
+    print("tooltip(arc_burner):", j({k: tt.get(k) for k in ("ok", "id", "name", "width", "height")}))
+    print("   text:", (tt.get("tooltipText") or "")[:300].replace("\n", " | "))
+    L.step("刻录机 tooltip 有条目", tt.get("ok") is True, tt.get("error"))
+    L.step("刻录机 tooltip 零 Translation Error", "Translation Error" not in (tt.get("tooltipText") or ""))
+    L.step("刻录机 tooltip 含类型标签[机器]", "机器" in (tt.get("tooltipText") or ""), (tt.get("tooltipText") or "")[:120])
+    L.step("刻录机 tooltip 含中文名", "光盘刻录机" in (tt.get("tooltipText") or ""))
+
+    arm = L.probe("tooltipshot arc_burner fix_01a_burner_tooltip")
+    if not arm.get("ok"):
+        print("   tooltipshot arm failed:", j(arm)[:200])
+    L.wait(1.2)
+    recA = L.collect("fix_01a_burner_tooltip", timeout=25)
+    L.step("刻录机 tooltip 截图落盘且 1920x1080",
+           (recA.get("width"), recA.get("height")) == (1920, 1080), (recA.get("width"), recA.get("height")))
+    # 同一场景再抓一张"没有悬停提示"的对照帧，逐像素差分证明提示真的画上去了
+    clean1 = L.shot("tmp_clean_burner_hover")
+    diff1 = L.diff_bbox(recA["path"], clean1["path"])
+    print("   diff vs clean:", j(diff1))
+    L.step("刻录机提示在画面上的差分面积足够大（确实画上去了）",
+           diff1["count"] > 20000 and diff1["width"] > 300 and diff1["height"] > 100, diff1)
+
+    # 2) 那个游戏 VI（盒装正版）
+    tt2 = L.probe("tooltip 那个游戏 1 1180 640")
+    print("tooltip(thatgame):", j({k: tt2.get(k) for k in ("ok", "id", "name", "width", "height")}))
+    print("   text:", (tt2.get("tooltipText") or "")[:400].replace("\n", " | "))
+    L.step("游戏盘 tooltip 有条目", tt2.get("ok") is True, tt2.get("error"))
+    L.step("游戏盘 tooltip 零 Translation Error", "Translation Error" not in (tt2.get("tooltipText") or ""))
+    L.step("游戏盘 tooltip 含[奢侈品]类型标签", "奢侈品" in (tt2.get("tooltipText") or ""),
+           (tt2.get("tooltipText") or "")[:160])
+    L.step("游戏盘 tooltip 含盒装正版中文名", "盒装正版" in (tt2.get("tooltipText") or ""))
+
+    arm2 = L.probe("tooltipshot 那个游戏 fix_01_supply_and_disc_tooltip")
+    if not arm2.get("ok"):
+        print("   tooltipshot arm failed:", j(arm2)[:200])
+    L.wait(1.2)
+    rec2 = L.collect("fix_01_supply_and_disc_tooltip", timeout=25)
+    L.step("主图落盘且 1920x1080", (rec2.get("width"), rec2.get("height")) == (1920, 1080),
+           (rec2.get("width"), rec2.get("height")))
+    clean2 = L.shot("tmp_clean_disc_hover")
+    diff2 = L.diff_bbox(rec2["path"], clean2["path"])
+    print("   diff vs clean:", j(diff2))
+    L.step("游戏盘提示在画面上的差分面积足够大（确实画上去了）",
+           diff2["count"] > 20000 and diff2["width"] > 300 and diff2["height"] > 100, diff2)
+    print("final shot:", j({k: rec2.get(k) for k in ("name", "width", "height", "nonBlackPermille")}))
+    L.probe("tooltiphide")
+
+
+def f03_buy_happy():
+    print("\n=== fix_03 买下第 1 件货 → 立刻 sw_happy + 专属台词，4 秒后仍然开心 ===")
+    # 拉一位**全新**的供货银狼：dealt 标记挂在客户对象上，换新对象才回到未成交
+    spawn_supply()
+    before = L.probe("spritestate")
+    print("before:", j({k: before.get(k) for k in ("sprite", "dealt", "dialogLine")}))
+    L.step("购买前不是笑脸", before.get("sprite") != "sw_happy", before.get("sprite"))
+
+    # 关掉「自动下一句」，让成交台词停在屏幕上（否则打字机播完立刻自动翻页，截图抓不到台词）
+    print("hold:", j(L.probe("hold 1")))
+    L.wait(0.3)
+
+    buy = L.probe("buyfirst")
+    print("buyfirst:", j({k: buy.get(k) for k in ("ok", "picked", "cashBefore", "cashAfter",
+                                                  "spriteBefore", "spriteAfter", "dealtBefore",
+                                                  "dealtAfter", "dialogLine", "error")}))
+    L.step("真实购买路径执行成功", buy.get("ok") is True, buy.get("error"))
+    L.step("钱确实扣了（买了货）", (buy.get("cashAfter") or 0) < (buy.get("cashBefore") or 0),
+           (buy.get("cashBefore"), buy.get("cashAfter")))
+    L.step("买完立刻 sw_happy", buy.get("spriteAfter") == "sw_happy", buy.get("spriteAfter"))
+    L.step("dealt 标记已置位", buy.get("dealtAfter") == "True", buy.get("dealtAfter"))
+    line = buy.get("dialogLine") or ""
+    print("   成交台词:", line)
+    sw_lines = ["爽快", "成交", "眼光不错"]
+    L.step("第一句是银狼专属成交台词（不是路人通用台词）",
+           any(s in line for s in sw_lines), line)
+    L.step("不再是原版路人 accept 台词「还有其他想买的吗？」", "还有其他想买的吗" not in line, line)
+
+    # 把时间冻住：成交台词刚起头就定格，保证"笑脸 + 专属台词"必然同框
+    # （自动下一句开着时，一句话 3 帧内就播完翻页，跨帧抓必然抓不到）
+    print("timescale 0:", j({k: v for k, v in L.probe("timescale 0").items() if k in ("ok", "timeScale")}))
+    L.wait(0.2)
+
+    buy = L.probe("buyfirst")
+    print("buyfirst:", j({k: buy.get(k) for k in ("ok", "picked", "cashBefore", "cashAfter",
+                                                  "spriteBefore", "spriteAfter", "dealtBefore",
+                                                  "dealtAfter", "dialogLine", "error")}))
+    L.step("真实购买路径执行成功", buy.get("ok") is True, buy.get("error"))
+    L.step("钱确实扣了（买了货）", (buy.get("cashAfter") or 0) < (buy.get("cashBefore") or 0),
+           (buy.get("cashBefore"), buy.get("cashAfter")))
+    L.step("买完立刻 sw_happy", buy.get("spriteAfter") == "sw_happy", buy.get("spriteAfter"))
+    L.step("dealt 标记已置位", buy.get("dealtAfter") == "True", buy.get("dealtAfter"))
+    line = buy.get("dialogLine") or ""
+    print("   成交台词:", line)
+    sw_lines = ["爽快", "成交", "眼光不错"]
+    L.step("第一句是银狼专属成交台词（不是路人通用台词）",
+           any(s in line for s in sw_lines), line)
+    L.step("不再是原版路人 accept 台词「还有其他想买的吗？」", "还有其他想买的吗" not in line, line)
+
+    # 打字机补全整句（时间冻结下不会翻页）
+    print("skip:", j({k: v for k, v in L.probe("skip").items() if k in ("ok",)}))
+    L.wait(0.2)
+    rec = L.shot("fix_03_sw_buy_happy", frames=2)
+    L.step("截图里是 sw_happy", rec.get("sprite") == "sw_happy", rec.get("sprite"))
+    L.step("截图里成交台词同框（银狼专属台词）",
+           any(s in (rec.get("line") or "") for s in sw_lines), rec.get("line"))
+    print("timescale 1:", j({k: v for k, v in L.probe("timescale 1").items() if k in ("ok", "timeScale")}))
+
+    print("   等 4.5 秒验证「不再 3 秒变回面瘫」…")
+    L.wait(4.5)
+    after = L.probe("spritestate")
+    print("after 4.5s:", j({k: after.get(k) for k in ("sprite", "dealt", "time")}))
+    L.step("超过 4 秒后依然是 sw_happy（定时回退已彻底删除）",
+           after.get("sprite") == "sw_happy", after.get("sprite"))
+    L.step("4 秒后贴图仍然锐利", (after.get("spriteInfo") or {}).get("crisp") is True,
+           (after.get("spriteInfo") or {}).get("crisp"))
+    rec2 = L.shot("fix_03b_sw_happy_after_4s")
+    L.step("第二张截图仍是 sw_happy", rec2.get("sprite") == "sw_happy", rec2.get("sprite"))
+
+
+def f04_phone():
+    print("\n=== fix_04 7699 加密专线两级菜单（3 行无遮挡）===")
+    print("arcflag:", j(L.probe("arcflag sw_intro_done 1")))
+    print("ensure phone:", j(L.probe("arcall ArcSilverWolf EnsurePhoneRegistered")))
+    L.wait(0.3)
+    ph = L.probe("phone")
+    entries = ph.get("entries") or []
+    hit = [e for e in entries if e.get("number") == 7699]
+    print("phone entries:", j([{k: e.get(k) for k in ("number", "name", "localizedName", "shownInBook", "state")}
+                               for e in entries]))
+    L.step("电话簿里有 7699", bool(hit), [e.get("number") for e in entries])
+    if hit:
+        L.step("7699 显示为「银狼」", hit[0].get("localizedName") == "银狼" or hit[0].get("name") == "银狼",
+               (hit[0].get("localizedName"), hit[0].get("name")))
+        L.step("7699 在电话簿里可见", hit[0].get("shownInBook") is True, hit[0].get("shownInBook"))
+    call = L.probe("call 7699")
+    print("call:", j(call)[:300])
+    L.wait(0.4)
+    menu = L.probe("phonechoices")
+    ch = menu.get("choices") or []
+    print("一级菜单:", j(menu.get("text")))
+    for c in ch:
+        print("   ", c.get("i"), c.get("text"))
+    L.step("一级菜单是 3 行（含挂断）", len(ch) == 3, len(ch))
+    L.step("一级菜单里有「刻录耗材」入口", any("刻录耗材" in (c.get("text") or "") for c in ch))
+    L.step("一级菜单里有「硬件与整备」入口", any("硬件与整备" in (c.get("text") or "") for c in ch))
+    L.step("一级菜单里有「挂断」", any("挂断" in (c.get("text") or "") for c in ch))
+    rec = L.shot("fix_04_phone_2level_menu")
+    print("   shot:", j({k: rec.get(k) for k in ("name", "width", "height", "nonBlackPermille")}))
+
+
+def f05_sad():
+    print("\n=== fix_05 一件不买点「打发」→ sw_sad + 单层无重影失落台词 ===")
+    L.probe("phoneclose")
+    L.wait(0.4)
+    # 换一位全新的银狼：dealt 挂在客户对象上，新对象才回到"一件都没买"
+    spawn_supply()
+    pre = L.probe("spritestate")
+    print("before dismiss:", j({k: pre.get(k) for k in ("sprite", "dealt")}))
+    L.step("空手场景：还没成交过", pre.get("dealt") is False, pre.get("dealt"))
+    L.step("空手场景：默认立绘", pre.get("sprite") == "sw_portrait", pre.get("sprite"))
+
+    # 冻住时间：失落台词一冒头就定格。
+    # 不冻的话打字机每帧重排，跨帧抓图会抓到"两层文字叠在一起"的重影（上一轮真机就是这样）。
+    print("timescale 0:", j({k: v for k, v in L.probe("timescale 0").items() if k in ("ok", "timeScale")}))
+    print("dismiss:", j({k: v for k, v in L.probe("dismiss").items() if k in ("ok", "sprite")}))
+
+    dl = None
+    for _ in range(8):
+        dl = L.probe("dlg")
+        if dl.get("active"):
+            break
+        L.wait(0.2)
+    L.step("打发时确实冒出一句台词", dl.get("active") is True, dl.get("text"))
+    L.probe("skip")            # 打字机一次显示完整句（时间冻结下不会翻页）
+    L.wait(0.4)
+
+    rec = L.shot("fix_05_sad_single_bubble", frames=2)
+    line = rec.get("line") or ""
+    print("   line in shot:", line)
+    L.step("截图里是 sw_sad", rec.get("sprite") == "sw_sad", rec.get("sprite"))
+    sad_lines = ["啧", "行吧", "挑挑拣拣"]
+    L.step("台词是银狼专属失落台词", any(s in line for s in sad_lines), line)
+    L.step("台词是完整单句（不是两层文字叠出来的残句）",
+           len(line) >= 12 and line.endswith(("。", "！", "？")), line)
+
+    print("timescale 1:", j({k: v for k, v in L.probe("timescale 1").items() if k in ("ok", "timeScale")}))
+    L.wait(2.4)      # 让 1.8s 的"延时遣散"把自己走完
+    after = L.probe("status")
+    print("after dismiss, current:", after.get("current"), "store:", after.get("storeState"))
+    return rec
+
+
+def cleanup():
+    print("\n=== 收尾：关掉所有测试面板，退回主菜单 ===")
+    print("tooltiphide:", j(L.probe("tooltiphide")))
+    print("safe:", j(L.probe("safe")))
+    print("timescale 1:", j({k: v for k, v in L.probe("timescale 1").items() if k in ("ok", "timeScale")}))
+    print("closeall:", j(L.probe("closeall")))
+    L.wait(0.4)
+    print("purgejunk:", j({k: L.probe("purgejunk").get(k) for k in ("ok", "killed")}))
+    st = L.probe("status")
+    print("before menu:", j({k: st.get(k) for k in ("storeState", "current", "saveSlot")}))
+    print("tomenu:", j(L.probe("tomenu")))
+    for _ in range(30):
+        L.wait(2)
+        s = q("get_game_status", {})
+        if s.get("scene") == "EmporiumMenu":
+            print("回到主菜单:", j({k: s.get(k) for k in ("scene", "ready", "saveSlot", "day")}))
+            return
+    print("退回主菜单超时（游戏窗口状态需人工确认）")
+
+
+STAGES = {
+    "attach": attach,
+    "spawn": spawn_supply,
+    "f01": f01_counter_and_tooltips,
+    "f02": f02_neutral,
+    "f03": f03_buy_happy,
+    "f04": f04_phone,
+    "f05": f05_sad,
+    "cleanup": cleanup,
+}
+
+if __name__ == "__main__":
+    names = sys.argv[1:] or ["attach"]
+    for n in names:
+        STAGES[n]()
+    ok = L.summary()
+    sys.exit(0 if ok else 1)

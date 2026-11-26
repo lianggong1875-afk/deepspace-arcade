@@ -1,0 +1,127 @@
+# -*- coding: utf-8 -*-
+"""真机验证公共层：probe 调用 + 内存截图（Unity ScreenCapture）+ 等待/校验。
+
+截图链路（完全不碰物理鼠标/键盘/窗口焦点）：
+    probe("shot <name>")  →  探针在 Unity 里起协程
+    → yield WaitForEndOfFrame → ScreenCapture.CaptureScreenshotAsTexture()
+    → ImageConversion.EncodeToPNG → File.WriteAllBytes(shots/arcade_v020/<name>.png)
+    → python 轮询 shotinfo 直到 state=done，然后直接读盘校验尺寸
+"""
+import json
+import os
+import struct
+import sys
+import time
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+sys.path.insert(0, HERE)
+from mcp_cli import mcp_tool, payload, q   # noqa: E402
+
+SHOTS = r"D:\0TavernWeave\probably-stolen\shots\arcade_v020"
+STATE = os.path.join(HERE, "session.json")
+
+with open(STATE, encoding="utf-8") as _f:
+    _s = json.load(_f)
+SID = _s["SID"]
+WID = _s["WID"]
+
+
+def refresh_ids():
+    global SID, WID
+    with open(STATE, encoding="utf-8") as f:
+        s = json.load(f)
+    SID, WID = s["SID"], s["WID"]
+    return SID, WID
+
+
+def probe(cmd, timeout=180):
+    return payload(mcp_tool("call_probe",
+                            {"session_id": SID, "world_id": WID, "command": cmd},
+                            timeout=timeout))
+
+
+def png_size(path):
+    """直接读 PNG 头拿宽高（IHDR）。"""
+    with open(path, "rb") as f:
+        head = f.read(33)
+    if head[:8] != b"\x89PNG\r\n\x1a\n":
+        raise ValueError("not a png: " + path)
+    w, h = struct.unpack(">II", head[16:24])
+    return w, h
+
+
+class ShotError(Exception):
+    pass
+
+
+def shot(name, frames=3, settle=0.15, timeout=12.0):
+    """抓一张 1920x1080 真机帧。返回 dict(path, width, height, bytes, nonBlackPermille)。"""
+    os.makedirs(SHOTS, exist_ok=True)
+    path = os.path.join(SHOTS, name if name.endswith(".png") else name + ".png")
+    if os.path.exists(path):
+        os.remove(path)
+
+    probe("shotreset")
+    arm = probe("shot %s %d" % (name[:-4] if name.endswith(".png") else name, frames))
+    if not arm.get("ok"):
+        raise ShotError("arm failed: " + json.dumps(arm, ensure_ascii=False)[:300])
+    time.sleep(settle)
+    return collect(name, timeout=timeout)
+
+
+def collect(name, timeout=12.0):
+    """只等已经由探针自己挂上的那次截图落盘并校验（happyshot / sadshot 用）。"""
+    path = os.path.join(SHOTS, name if name.endswith(".png") else name + ".png")
+    info = {}
+    deadline = time.time() + timeout
+    while time.time() < deadline:
+        info = probe("shotinfo")
+        if info.get("state") in ("done", "error"):
+            break
+        time.sleep(0.15)
+
+    if info.get("state") != "done":
+        raise ShotError("shot not done: " + json.dumps(info, ensure_ascii=False)[:300])
+    if not os.path.exists(path):
+        raise ShotError("probe says done but file missing: " + path)
+
+    w, h = png_size(path)
+    size = os.path.getsize(path)
+    rec = {
+        "name": os.path.basename(path),
+        "path": path,
+        "width": w,
+        "height": h,
+        "bytes": size,
+        "probeWidth": info.get("width"),
+        "probeHeight": info.get("height"),
+        "nonBlackPermille": info.get("nonBlackPermille"),
+        "sprite": info.get("sprite"),
+        "line": info.get("line"),
+    }
+    print("   [shot] %-30s %dx%d  %d bytes  nonBlack=%s‰  sprite=%s" %
+          (rec["name"], w, h, size, rec["nonBlackPermille"], rec.get("sprite")))
+    assert (w, h) == (1920, 1080), "分辨率不是 1920x1080：%dx%d (%s)" % (w, h, path)
+    assert size > 30000, "截图太小，可能没画东西：%d" % size
+    if rec["nonBlackPermille"] is not None:
+        assert rec["nonBlackPermille"] > 30, "截图几乎全黑（窗口可能被最小化）：%s‰" % rec["nonBlackPermille"]
+    return rec
+
+
+def wait(seconds=0.5):
+    time.sleep(seconds)
+
+
+def logs_error_count(contains=None):
+    args = {"level": "Error", "limit": 60}
+    if contains:
+        args["contains"] = contains
+    r = q("get_game_logs", args)
+    return r
+
+
+def step(name, cond, detail=None):
+    ok = bool(cond)
+    print("   [%s] %s%s" % ("PASS" if ok else "FAIL", name,
+                           "" if detail is None else "  -> " + json.dumps(detail, ensure_ascii=False)[:260]))
+    return ok

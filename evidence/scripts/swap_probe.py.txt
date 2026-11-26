@@ -1,0 +1,60 @@
+# -*- coding: utf-8 -*-
+"""换探针：关掉旧会话 → 开新会话 → 挂载指定版本的探针，并把 session.json 更新掉。
+
+桥接不允许同会话里挂第二个探针（"Stop the active module first"），
+而探针程序集一旦加载就不会卸载，所以**每次重编探针都要换唯一文件名**。
+
+用法：python swap_probe.py ArcadeProbe3.dll [--keep-session]
+"""
+import json
+import os
+import sys
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+sys.path.insert(0, HERE)
+from mcp_cli import q, payload, mcp_tool   # noqa: E402
+
+STATE = os.path.join(HERE, "session.json")
+
+
+def main():
+    probe_name = sys.argv[1] if len(sys.argv) > 1 else "ArcadeProbe2.dll"
+
+    st = q("get_game_status", {})
+    print("status:", json.dumps({k: st.get(k) for k in
+                                 ("ready", "saveSlot", "day", "scene", "worldId", "sessionId", "module")},
+                                ensure_ascii=False))
+    if st.get("saveSlot") != 1:
+        sys.exit("当前不在测试档 slot 1（saveSlot=%s），先跑 step1_load.py" % st.get("saveSlot"))
+    WID = st["worldId"]
+
+    old = st.get("sessionId")
+    if old:
+        r = q("close_test_session", {"session_id": old})
+        print("close old session:", json.dumps(
+            {k: r.get(k) for k in ("cleanupStatus", "sessionReleased", "worldChanged")}, ensure_ascii=False))
+        WID = q("get_game_status", {}).get("worldId") or WID
+
+    sess = q("open_test_session", {})
+    SID = sess.get("sessionId")
+    if not SID:
+        sys.exit("open_test_session 失败: " + json.dumps(sess, ensure_ascii=False)[:300])
+    print("new session:", SID, json.dumps(sess.get("baseline"), ensure_ascii=False)[:300])
+
+    lp = q("load_probe_module", {"session_id": SID, "world_id": WID, "filename": probe_name}, timeout=420)
+    print("load_probe:", json.dumps(lp, ensure_ascii=False)[:400])
+    WID = lp.get("worldId") or WID
+    if not lp.get("ok", True) and lp.get("error"):
+        sys.exit("探针加载失败")
+
+    with open(STATE, "w", encoding="utf-8") as f:
+        json.dump({"SID": SID, "WID": WID, "PROBE": probe_name}, f, ensure_ascii=False)
+
+    r = payload(mcp_tool("call_probe",
+                         {"session_id": SID, "world_id": WID, "command": "status"}, timeout=180))
+    print("probe status:", json.dumps(r, ensure_ascii=False)[:400])
+    print("OK ->", STATE)
+
+
+if __name__ == "__main__":
+    main()

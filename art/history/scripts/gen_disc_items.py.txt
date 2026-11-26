@@ -1,0 +1,274 @@
+# -*- coding: utf-8 -*-
+"""光盘扩展 · 物品图标（程序化像素绘制）。
+
+规格：
+  空白盘 / 正版盒套 / 盗版盒套(3 种缺陷变体) / 鉴定手册   32x32 = 2x2
+  收纳盒                                                  48x48 = 3x3
+  刻录机                                                  由 AI 出大图（见 gen_burner_art.py）
+
+盗版盒套要能一眼看出"有问题"，所以每种变体表现一种典型缺陷：
+  v1 印刷偏色、v2 图案歪斜、v3 无防伪标 + 手写涂改
+"""
+import math
+import os
+from PIL import Image
+
+OUT = os.path.join(os.path.dirname(os.path.abspath(__file__)), "disc_art")
+os.makedirs(OUT, exist_ok=True)
+
+C_OUTLINE = (0x29, 0x22, 0x34, 255)
+C_DARK = (0x1A, 0x17, 0x22, 255)
+C_BOX = (0x2F, 0x2A, 0x3D, 255)
+C_BOX_HI = (0x44, 0x3D, 0x57, 255)
+C_SILVER = (0x9A, 0xA3, 0xB8, 255)
+C_SILVER_D = (0x6E, 0x76, 0x8C, 255)
+C_HI = (0xDD, 0xE4, 0xF0, 255)
+C_CYAN = (0x6F, 0xE3, 0xE1, 255)
+C_CYAN_D = (0x2E, 0x8C, 0x97, 255)
+C_GOLD = (0xE0, 0xC0, 0x70, 255)
+C_PAPER = (0xC2, 0xB4, 0x9A, 255)
+C_PAPER_D = (0x9A, 0x8C, 0x74, 255)
+C_RED = (0xC0, 0x4A, 0x4A, 255)
+C_GREEN = (0x5F, 0xBF, 0x5F, 255)
+C_DIRT = (0x6B, 0x5F, 0x4C, 255)
+C_VIOLET = (0x7A, 0x4B, 0xA8, 255)
+C_PINK = (0xD8, 0x5A, 0x9A, 255)
+
+
+def img(size):
+    return Image.new("RGBA", (size, size), (0, 0, 0, 0))
+
+
+def put(px, x, y, c, size):
+    if 0 <= x < size and 0 <= y < size:
+        px[x, y] = c
+
+
+def rect(px, x0, y0, x1, y1, fill, border, size):
+    for y in range(y0, y1 + 1):
+        for x in range(x0, x1 + 1):
+            if border is not None and (x in (x0, x1) or y in (y0, y1)):
+                put(px, x, y, border, size)
+            else:
+                put(px, x, y, fill, size)
+
+
+def disc_body(px, size, r_out, r_in, face, print_area=None, highlight=True):
+    cx = cy = size / 2.0
+    for y in range(size):
+        for x in range(size):
+            dx, dy = x + 0.5 - cx, y + 0.5 - cy
+            d = math.hypot(dx, dy)
+            if d > r_out + 0.6:
+                continue
+            if d >= r_out - 1.0:
+                put(px, x, y, C_OUTLINE, size)
+            elif d <= r_in:
+                put(px, x, y, C_DARK, size)
+            elif d <= r_in + 0.9:
+                put(px, x, y, C_OUTLINE, size)
+            else:
+                col = face
+                ang = math.atan2(dy, dx)
+                if highlight and -2.7 < ang < -1.5 and d > r_out * 0.62:
+                    col = C_HI
+                if print_area and (col is face):
+                    pcol = print_area(x, y, d, ang, size)
+                    if pcol is not None:
+                        col = pcol
+                put(px, x, y, col, size)
+
+
+# ---------------------------------------------------------------- 空白盘
+def make_blank():
+    size = 32
+    im = img(size); px = im.load()
+    disc_body(px, size, 14.0, 2.4, C_SILVER)
+    cx = cy = 16.0
+    for y in range(size):
+        for x in range(size):
+            d = math.hypot(x + 0.5 - cx, y + 0.5 - cy)
+            if 4.6 < d < 5.6:
+                put(px, x, y, C_CYAN_D, size)
+    return im
+
+
+# ---------------------------------------------------------------- 正版盒套
+def make_genuine_box():
+    size = 32
+    im = img(size); px = im.load()
+    rect(px, 1, 2, 30, 29, C_BOX, C_OUTLINE, size)          # 硬盒
+    rect(px, 3, 5, 28, 27, C_DARK, None, size)              # 内页
+    # 封面图案（紫粉渐变 + 城市剪影，暗示"那个游戏 VI"）
+    for y in range(6, 24):
+        for x in range(4, 28):
+            col = C_VIOLET if y < 14 else C_PINK
+            if y >= 19:
+                col = C_DARK
+            put(px, x, y, col, size)
+    for x in range(6, 27, 3):                                # 城市剪影
+        h = 3 + (x % 4)
+        for y in range(24 - h, 24):
+            put(px, x, y, C_OUTLINE, size)
+            put(px, x + 1, y, C_DARK, size)
+    # 封膜高光
+    for x in range(4, 20):
+        put(px, x, 6, C_HI, size)
+    # 金色防伪标（右上）
+    rect(px, 22, 3, 28, 8, C_GOLD, C_OUTLINE, size)
+    put(px, 25, 5, (255, 255, 255, 255), size)
+    put(px, 24, 6, C_DARK, size)
+    put(px, 26, 7, C_DARK, size)
+    return im
+
+
+# ---------------------------------------------------------------- 盗版盒套 3 变体
+# 统一特征：米色纸套包边（无硬盒、无封膜高光）、封面质量差。
+def _paper_sleeve(px, size, x0=1, y0=2, x1=30, y1=29):
+    """先铺一层纸套，露出毛糙的米色边。"""
+    rect(px, x0, y0, x1, y1, C_PAPER, C_OUTLINE, size)
+    for x in range(x0 + 1, x1, 3):
+        put(px, x, y0 + 1, C_PAPER_D, size)
+        put(px, x + 1, y1 - 1, C_PAPER_D, size)
+
+
+def make_pirate_v1():
+    """缺陷 1：印刷偏色 —— 本应紫粉的封面印成土黄/橄榄绿。"""
+    size = 32
+    im = img(size); px = im.load()
+    _paper_sleeve(px, size)
+    # 偏色封面（左上露纸套边，说明套得不齐）
+    for y in range(5, 26):
+        for x in range(4, 28):
+            col = (0xA8, 0x94, 0x3A, 255) if y < 16 else (0x6B, 0x7A, 0x2E, 255)
+            put(px, x, y, col, size)
+    for x in range(6, 27, 3):                       # 糊掉的城市剪影
+        h = 3 + (x % 3)
+        for y in range(25 - h, 25):
+            put(px, x, y, (0x4A, 0x42, 0x22, 255), size)
+    # 灰色假防伪标（正版是金色）
+    rect(px, 22, 5, 28, 10, C_PAPER_D, C_OUTLINE, size)
+    put(px, 25, 7, (0x8A, 0x8A, 0x8A, 255), size)
+    return im
+
+
+def make_pirate_v2():
+    """缺陷 2：印刷歪斜 —— 图案整体错位、边框歪、还有漏白。"""
+    size = 32
+    im = img(size); px = im.load()
+    _paper_sleeve(px, size)
+    for y in range(4, 27):
+        for x in range(3, 29):
+            shift = (y - 4) // 5
+            col = C_VIOLET if (y + shift) % 9 < 5 else C_PINK
+            if (x + shift) % 8 == 0:
+                col = C_PAPER_D                    # 漏白
+            put(px, x, y, col, size)
+    for i in range(7):                             # 歪掉的印刷边框
+        put(px, 3 + i, 4 + i, C_OUTLINE, size)
+        put(px, 28 - i, 26 - i, C_OUTLINE, size)
+    rect(px, 20, 3, 28, 8, C_PAPER_D, C_OUTLINE, size)   # 印糊的角标
+    return im
+
+
+def make_pirate_v3():
+    """缺陷 3：无防伪标 + 手写涂改 —— 右上留白，红笔划了一道。"""
+    size = 32
+    im = img(size); px = im.load()
+    _paper_sleeve(px, size)
+    for y in range(5, 26):
+        for x in range(4, 28):
+            put(px, x, y, C_VIOLET if y < 16 else C_PINK, size)
+    for x in range(6, 27, 3):
+        for y in range(20, 26):
+            put(px, x, y, C_DIRT, size)
+    # 右上留白（本该贴防伪标的位置是空的）
+    rect(px, 22, 5, 28, 10, C_PAPER, C_PAPER_D, size)
+    # 大红手写叉
+    for i in range(7):
+        put(px, 21 + i, 5 + i, C_RED, size)
+    for i in range(7):
+        put(px, 27 - i, 5 + i, C_RED, size)
+    # 污渍
+    put(px, 5, 26, C_DIRT, size); put(px, 6, 26, C_DIRT, size); put(px, 6, 27, C_DIRT, size)
+    return im
+
+
+# ---------------------------------------------------------------- 收纳盒 (48x48 = 3x3)
+def make_case():
+    size = 48
+    im = img(size); px = im.load()
+    rect(px, 2, 8, 45, 45, (0x3A, 0x38, 0x4A, 255), C_OUTLINE, size)     # 箱体
+    rect(px, 4, 10, 43, 12, C_BOX_HI, C_OUTLINE, size)                    # 盖子边
+    # 箱内：一排竖插的光盘（露出的盘缘）
+    for i, x0 in enumerate(range(6, 42, 6)):
+        col = (C_VIOLET if i % 3 == 0 else C_PINK if i % 3 == 1 else C_CYAN_D)
+        for y in range(14, 42):
+            for x in range(x0, x0 + 4):
+                if x in (x0, x0 + 3):
+                    put(px, x, y, C_OUTLINE, size)
+                elif y in (14, 41):
+                    put(px, x, y, C_OUTLINE, size)
+                else:
+                    put(px, x, y, col, size)
+        # 盘面中央孔
+        put(px, x0 + 1, 27, C_DARK, size); put(px, x0 + 2, 27, C_DARK, size)
+        put(px, x0 + 1, 28, C_DARK, size); put(px, x0 + 2, 28, C_DARK, size)
+    # 卡扣
+    rect(px, 20, 5, 27, 9, C_CYAN_D, C_OUTLINE, size)
+    # 侧面高光
+    for y in range(12, 44):
+        put(px, 3, y, C_BOX_HI, size)
+    return im
+
+
+# ---------------------------------------------------------------- 鉴定手册 (32x32)
+def make_manual():
+    size = 32
+    im = img(size); px = im.load()
+    # 册子本体
+    rect(px, 6, 4, 27, 29, C_PAPER, C_OUTLINE, size)
+    rect(px, 6, 4, 9, 29, C_PAPER_D, C_OUTLINE, size)     # 书脊
+    for y in range(8, 27, 3):                              # 内页横线
+        for x in range(11, 26):
+            put(px, x, y, C_PAPER_D, size)
+    # 放大镜（鉴定标志）
+    cx, cy, r = 19.0, 15.0, 5.0
+    for y in range(size):
+        for x in range(size):
+            d = math.hypot(x + 0.5 - cx, y + 0.5 - cy)
+            if r - 1.0 <= d <= r + 0.6:
+                put(px, x, y, C_OUTLINE, size)
+            elif d < r - 1.0:
+                put(px, x, y, (0xBF, 0xD8, 0xE8, 255), size)
+    for i in range(5):                                     # 手柄
+        put(px, 22 + i, 19 + i, C_OUTLINE, size)
+        put(px, 23 + i, 19 + i, C_DARK, size)
+    # 检查勾
+    put(px, 16, 14, C_GREEN, size); put(px, 17, 15, C_GREEN, size); put(px, 18, 14, C_GREEN, size)
+    put(px, 15, 13, C_GREEN, size)
+    return im
+
+
+ICONS = {
+    "disc_blank": (make_blank, 32),
+    "box_genuine": (make_genuine_box, 32),
+    "box_pirate_v1": (make_pirate_v1, 32),
+    "box_pirate_v2": (make_pirate_v2, 32),
+    "box_pirate_v3": (make_pirate_v3, 32),
+    "disc_case": (make_case, 48),
+    "appraisal_manual": (make_manual, 32),
+}
+
+
+def main():
+    for name, (fn, size) in ICONS.items():
+        im = fn()
+        assert im.size == (size, size), "%s 尺寸 %s != %s" % (name, im.size, (size, size))
+        im.save(os.path.join(OUT, "%s.png" % name))
+        im.resize((size * 4, size * 4), Image.NEAREST).save(os.path.join(OUT, "%s_x4.png" % name))
+        print("写出 %-20s %dx%d" % (name + ".png", size, size))
+
+
+if __name__ == "__main__":
+    main()

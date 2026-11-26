@@ -1,0 +1,818 @@
+using System;
+using System.Collections.Generic;
+
+namespace DeepSpaceArcade
+{
+    /// <summary>
+    /// 银狼（Silver Wolf）—— 引导剧情、每周上门供货、7699 加密订货专线、次日送货。
+    ///
+    /// 三条客户线：
+    ///   arc_silverwolf_intro     首次登门，不可轰走，讲完把开荒礼包放桌上并留下号码
+    ///   arc_silverwolf_supply    每周定期上门（固定 %7==2，错开退休枪匠的 %7==4）
+    ///   arc_silverwolf_delivery  电话下单后次日送货上门，按包裹类型摆货结账
+    ///
+    /// 排队方式全部走原版通道：
+    ///   · 首次登门  PlayerStore.QueueFuturClient(id, 0) —— 闸门打开时 HandleFutureClientQueue 会把它变成今天的下一位
+    ///   · 每周供货  StoreClientManager.AddClient（在 OnGenerateCustomerLate 里，和退休枪匠同一层时机）
+    ///   · 电话送货  QueueFuturClient(id, 1)
+    /// 前提是三个 id 都注册进 StoreClientListDict.storeClientDict，否则 CreateStoreClient 拿不到工厂。
+    ///
+    /// 状态一律进 ArcState（PlayerStore.itemDisplayNameCache 的一条键），随存档走；
+    /// 老存档第一次进店时自动按"还没引导"处理，引导完号码自动补注册 —— 不需要玩家重开档。
+    /// </summary>
+    internal static class ArcSilverWolf
+    {
+        /// <summary>电话里可选的四类包裹。</summary>
+        internal enum PackType
+        {
+            None = 0,
+            BurnPack = 1,       // 刻录补给包
+            HardwarePack = 2,   // 装机硬件包
+            RefurbPack = 3,     // 整备工具包
+            MachinePack = 4,    // 台式刻录设备包
+        }
+
+        /// <summary>每周定期供货的日子（与退休枪匠的 4、农民的 5、水商的 3 全部错开）。</summary>
+        internal const int SupplyWeekday = 2;
+
+        private const string VarIntroQueuedDay = "sw_intro_day";
+
+        private static bool _hooked;
+
+        // ================================================================ 注册
+        internal static void Register()
+        {
+            RegisterFactories();
+            Hook();
+            ArcLog.Info("silver wolf registered: intro / supply / delivery + phone " + ArcSilverWolfLines.PhoneNumber);
+        }
+
+        private static void RegisterFactories()
+        {
+            try
+            {
+                StoreClientListDict.storeClientDict[ArcSilverWolfLines.ClientIdIntro] = CreateIntro;
+                StoreClientListDict.storeClientDict[ArcSilverWolfLines.ClientIdSupply] = CreateSupply;
+                StoreClientListDict.storeClientDict[ArcSilverWolfLines.ClientIdDelivery] = CreateDelivery;
+            }
+            catch (Exception e) { ArcLog.Error("silver wolf client factories failed", e); }
+
+            try
+            {
+                // 电话号码的对话函数：GetCallDialog 按 dialogFuncId 到 DialogFuncs 里取
+                PhoneClientList.DialogFuncs[ArcSilverWolfLines.PhoneDialogFuncId] = CreatePhoneDialog;
+            }
+            catch (Exception e) { ArcLog.Error("silver wolf phone dialog func failed", e); }
+        }
+
+        private static void Hook()
+        {
+            if (_hooked) return;
+            try
+            {
+                ModHook.OnGameLoadedNormal += OnGameLoaded;
+                ModHook.OnGenerateCustomerLate += OnGenerateCustomerLate;
+                _hooked = true;
+            }
+            catch (Exception e) { ArcLog.Error("silver wolf hook failed", e); }
+        }
+
+        /// <summary>读档后：名片自愈 + 老存档补排首次登门。</summary>
+        private static void OnGameLoaded()
+        {
+            try
+            {
+                ArcPortrait.Register();
+                // 换档/读档先把交付的执行守卫与探针残留作废：
+                // 上一份存档里"正在交付"的窄作用域不能续到新世界上。
+                ArcDelivery.OnWorldLoaded();
+                ArcDeliveryProbeAudit.Once();
+                // 维修的进程内状态（有效启动世代 / 动作票）同样不能跨档：
+                // 故障记录本身挂在机器物件上，跟着存档走。
+                ArcRepair.OnWorldLoaded();
+                if (ArcState.Has(ArcState.FlagIntroDone))
+                {
+                    EnsurePhoneRegistered();
+                    return;
+                }
+                QueueIntroIfNeeded(true);
+            }
+            catch (Exception e) { ArcLog.Error("silver wolf OnGameLoaded failed", e); }
+        }
+
+        /// <summary>
+        /// 每天生成客人的时机（和退休枪匠同一层）。
+        /// 这里负责：首次登门补排 + 每周定期供货。
+        /// </summary>
+        private static void OnGenerateCustomerLate(StoreClientManager manager)
+        {
+            try
+            {
+                int day = StoreStation.GetDayCounter();
+                if (day < 1) return;
+
+                if (!ArcState.Has(ArcState.FlagIntroDone))
+                {
+                    QueueIntroIfNeeded(false);
+                    return;
+                }
+
+                // 每周固定供货：day % 7 == 2（day 2/9/16…）
+                if (day >= 3 && day % 7 == SupplyWeekday)
+                {
+                    int last = ArcState.GetValue(ArcState.VarLastSupplyDay, -1);
+                    if (last == day) return;                       // 今天已经来过
+                    if (IsAtCounter(ArcSilverWolfLines.ClientIdSupply)) return;
+                    if (IsInStack(manager, ArcSilverWolfLines.ClientIdSupply)) return;
+
+                    manager.AddClient(CreateSupply());
+                    ArcLog.Info("silver wolf weekly supply queued (day " + day + ")");
+                }
+            }
+            catch (Exception e) { ArcLog.Error("silver wolf schedule failed", e); }
+        }
+
+        /// <summary>
+        /// 排入首次登门。
+        ///
+        /// day 传 0：闸门打开时 HandleFutureClientQueue 会先把它减 1 再判断 &lt;=0，
+        /// 所以这一位就是今天的下一位客人（读档当天就能见到她）。
+        /// 用"排队时的天数"记状态而不是布尔：万一那一次被别的流程顶掉，
+        /// 隔两天会自动重排一次，不会永远卡在"排过但没来"。
+        /// </summary>
+        private static void QueueIntroIfNeeded(bool allowRequeue)
+        {
+            try
+            {
+                PlayerStore ps = PlayerStore.Instance;
+                if (ps == null) return;
+                int day = StoreStation.GetDayCounter();
+                if (day < 1) return;
+                if (IsAtCounter(ArcSilverWolfLines.ClientIdIntro)) return;
+                if (QueueContains(ArcSilverWolfLines.ClientIdIntro)) return;
+
+                int queuedDay = ArcState.GetValue(VarIntroQueuedDay, -1);
+                if (queuedDay >= 0 && !allowRequeue && day - queuedDay < 2) return;
+
+                ps.QueueFuturClient(ArcSilverWolfLines.ClientIdIntro, 0);
+                ArcState.SetValue(VarIntroQueuedDay, day);
+                ArcLog.Info("silver wolf intro queued (day " + day + ", previous=" + queuedDay + ")");
+            }
+            catch (Exception e) { ArcLog.Error("silver wolf queue intro failed", e); }
+        }
+
+        private static bool QueueContains(string id)
+        {
+            try
+            {
+                PlayerStore ps = PlayerStore.Instance;
+                if (ps == null || ps.futurStoreClientIdQueue == null) return false;
+                return ps.futurStoreClientIdQueue.Contains(id);
+            }
+            catch { return false; }
+        }
+
+        private static bool IsInStack(StoreClientManager manager, string id)
+        {
+            try
+            {
+                if (manager == null || manager.clientStack == null) return false;
+                for (int i = 0; i < manager.clientStack.Count; i++)
+                {
+                    StoreClient c = manager.clientStack[i];
+                    if (c != null && c.identifier == id) return true;
+                }
+            }
+            catch { }
+            return false;
+        }
+
+        private static bool IsAtCounter(string id)
+        {
+            try
+            {
+                PlayerStore ps = PlayerStore.Instance;
+                if (ps == null || ps.currentClientInstance == null) return false;
+                StoreClient bp = ps.currentClientInstance.GetClientBlueprint();
+                return bp != null && bp.identifier == id;
+            }
+            catch { return false; }
+        }
+
+        // ================================================================ 公共建号
+        private static StoreClient NewClient(string id)
+        {
+            StoreClient c = new StoreClient();
+            c.identifier = id;
+            c.displayName = ArcSilverWolfLines.DisplayName;
+            // 四张立绘必须在 SpriteDict 里，否则原版会回退成随机拾荒者
+            ArcPortrait.Register();
+            c.spriteName = ArcSilverWolfLines.SpriteNeutral;
+            c.clientFaction = StoreClient.FACTION_LOWER;
+            // 和老退休枪匠一样：她不是可以开枪的目标
+            c.nonShootable = true;
+            return c;
+        }
+
+        private static void FinishCreation(StoreClient c)
+        {
+            // 先让原作按阵营把识破档位和禁收规矩算好（默认路径，不再传 IgnoreExposeFunc: true，
+            // 那会连带跳过 noAcceptingContraband 整套计算），再把电玩这一档并进去。
+            Func<ItemFeature, StoreClient, bool> vanilla = null;
+            try
+            {
+                c.CompleteClientCreation();
+                vanilla = c.canClientExposeFeature;
+            }
+            catch { }
+            // 她比普通路人识货：仿冒盘、翻新件、磨损盘一眼看穿
+            c.canClientExposeFeature = ArcNpcTraits.Wrap(vanilla, ArcNpcTraits.Eye.Trained);
+            ArcExpressions.AttachClient(c);
+        }
+
+        // ================================================================ 一、首次引导
+        internal static StoreClient CreateIntro()
+        {
+            StoreClient c = NewClient(ArcSilverWolfLines.ClientIdIntro);
+            c.dismissable = false;      // 讲完才走
+            string name = ArcSilverWolfLines.DisplayName;
+
+            Dialogue n2 = new Dialogue().SetText(name, ArcSilverWolfLines.IntroLine2);
+            Dialogue n4 = new Dialogue().SetText(name, ArcSilverWolfLines.IntroLine4);
+            Dialogue n5 = new Dialogue().SetText(name, ArcSilverWolfLines.IntroLine5);
+            Dialogue n6 = new Dialogue().SetText(name, ArcSilverWolfLines.IntroLine6);
+            Dialogue n7 = new Dialogue().SetText(name, ArcSilverWolfLines.IntroLine7);
+            Dialogue n8 = new Dialogue().SetText(name, ArcSilverWolfLines.IntroLine8);
+            Dialogue n3 = new Dialogue().SetText(name, ArcSilverWolfLines.IntroLine3);
+            // 玩家最后那句"记下了，合作愉快"作为独立节点接在她的话后面：
+            // 不要把它做成最后一个选项 —— 选项会让 endAction 与"结束对话"的时机打架。
+            Dialogue n9 = new Dialogue().SetText("PLAYER", ArcSilverWolfLines.IntroReplyEnd);
+
+            n4.SetNextDialogue(n5);
+            n5.SetNextDialogue(n6);
+            n6.SetNextDialogue(n7);
+            n7.SetNextDialogue(n8);
+            n8.SetNextDialogue(n9);
+
+            // 第 7 句落地的同一刻把开荒礼包放到柜台上（免费赠送，属于玩家）
+            n7.SetEndAction((Action)(() =>
+            {
+                try { GiveOpeningKit(); }
+                catch (Exception e) { ArcLog.Error("silver wolf opening kit failed", e); }
+            }));
+
+            // 玩家应完那句就收尾：记下引导完成 + 立刻开通 7699 + 让她自己离开柜台
+            n9.SetEndAction((Action)(() =>
+            {
+                try
+                {
+                    ArcState.Set(ArcState.FlagIntroDone);
+                    ArcState.SetValue(VarIntroQueuedDay, -1);
+                    EnsurePhoneRegistered();
+                    ArcLog.Info("silver wolf intro done -> phone " + ArcSilverWolfLines.PhoneNumber + " activated");
+                }
+                catch (Exception e) { ArcLog.Error("silver wolf intro finish failed", e); }
+                try { DialogUIManager.Instance.CurrentClientLeave(); }
+                catch (Exception e) { ArcLog.Error("silver wolf intro leave failed", e); }
+            }));
+
+            // 两个分叉：各自回到主线的下一句
+            Dialogue root = c.mainDialogue.SetText(name, ArcSilverWolfLines.IntroLine1);
+            AddReply(root, ArcSilverWolfLines.IntroReply1A, n2);
+            AddReply(root, ArcSilverWolfLines.IntroReply1B, n2);
+
+            n2.SetNextDialogue(n3);
+            AddReply(n3, ArcSilverWolfLines.IntroReply3A, n4);
+            AddReply(n3, ArcSilverWolfLines.IntroReply3B, n4);
+
+            c.AddBasicDialog();
+            FinishCreation(c);
+            return c;
+        }
+
+        /// <summary>
+        /// 在 node 上挂一个玩家选项：按钮文字就是 reply 那一句；
+        /// 选完由原版把 currentDialog 换成 reply，再顺着 reply.nextDialogue 回到主线。
+        /// next 传 null 表示"这句话就是最后一句"。
+        /// </summary>
+        private static void AddReply(Dialogue node, string label, Dialogue next)
+        {
+            if (node == null || string.IsNullOrEmpty(label)) return;
+            Dialogue pick = new Dialogue().SetText("PLAYER", label);
+            if (next != null) pick.SetNextDialogue(next);
+            node.AddChoice(DirectoryMaster.Item("$"), "no choice", "", pick, (Action)null);
+        }
+
+        /// <summary>
+        /// 开荒礼包：两本手册 + 一张正版盘 + 同一款的盗版盘（当场就能拿放大镜对照）+ 一份整备套件。
+        /// 全部免费（isOwend = true），落在柜台；柜台满了会顺着店的其它库存格找地方，不会凭空消失。
+        /// </summary>
+        private static void GiveOpeningKit()
+        {
+            Give(ArcTexts.IdManualDisc, true);
+            Give(ArcTexts.IdManualHardware, true);
+
+            // 那一对盘必须是**同一标题的两版都具备发放资格**：
+            // 本周行情标题优先（它本身就从合格池里选出来），否则在同资格池里顺次找一款。
+            // 没有候选就**不**发盘 —— 绝不回退到 Titles[0] 那种可能还被锁着的标题。
+            int day = ArcSupply.Today();
+            ArcDiscs.Title pair = FindOpeningKitPair(day);
+            if (pair == null)
+            {
+                ArcLog.Warn("silver wolf opening kit: no eligible title pair on day " + day + ", discs skipped");
+            }
+            else
+            {
+                Give(ArcDiscs.PrefixGenuine + pair.Key, true);   // 正版
+                Give(ArcDiscs.PrefixPirate + pair.Key, true);    // 同款盗版
+            }
+
+            Give(ArcRefurbish.IdRefurbKit, true);
+            ArcLog.Info("silver wolf opening kit delivered (pair=" + (pair == null ? "<none>" : pair.Key) + ")");
+        }
+
+        /// <summary>礼包里那一对盘用哪一款：两版都得合格，否则返回 null。</summary>
+        private static ArcDiscs.Title FindOpeningKitPair(int day)
+        {
+            ArcDiscs.Title hot = ArcRelease.CurrentTitle();
+            if (hot != null && ArcSupplyPolicy.BothEditionsAvailable(hot.Key, day, ArcSupplyChannel.OpeningKit))
+                return hot;
+
+            List<ArcDiscs.Title> pool = ArcSupply.EligibleGenuineTitles(day);
+            for (int i = 0; i < pool.Count; i++)
+                if (ArcSupplyPolicy.BothEditionsAvailable(pool[i].Key, day, ArcSupplyChannel.OpeningKit))
+                    return pool[i];
+            return null;
+        }
+
+        // ================================================================ 二、每周供货
+        internal static StoreClient CreateSupply()
+        {
+            StoreClient c = NewClient(ArcSilverWolfLines.ClientIdSupply);
+            c.clientIntent = StoreClient.ClientIntent.SELL;
+            c.dismissable = true;
+            string name = ArcSilverWolfLines.DisplayName;
+
+            string hello = ArcSilverWolfLines.PickLine(ArcSilverWolfLines.SupplyGreetings);
+            if (string.IsNullOrEmpty(hello)) hello = ArcSilverWolfLines.IntroLine2;
+
+            // 开场白之后紧跟一句"本周热销大作情报"——把空间站这周抢什么亲口告诉她
+            string tip = ArcSilverWolfLines.BuildHotReleaseTip(ArcRelease.CurrentTitleName());
+
+            Dialogue first = c.mainDialogue.SetText(name, hello);
+            Dialogue second = first.NextDialogue().SetText(name, tip);
+
+            // 上货挂在两处，用 OnceGate 保证只上一次：
+            //   OnArrival    她走到柜台的那一刻（货先落地，玩家一开口就能看到台面）
+            //   endAction    对话被快进 / 重入时的兜底
+            OnceGate gate = new OnceGate();
+            Action stock = (Action)(() =>
+            {
+                if (!gate.TryEnter()) return;
+                try { StockSupply(); }
+                catch (Exception e) { ArcLog.Error("silver wolf supply stock failed", e); }
+            });
+            c.OnArrival = (Action)Delegate.Combine(c.OnArrival, stock);
+            second.SetEndAction(stock);
+
+            // AddBasicDialog 只为拿到 allDoneDialogue（业务全做完的收尾，带遣散动作）。
+            // 它塞进来的 acceptDealDialogue 是原版路人通用台词 —— 玩家买第 1 件货时
+            // PlayAcceptDealDialogueOnce() 会**优先播它并且跳掉 OnDealAccepted**，
+            // 真机表现就是"第一笔成交先说一句路人的话，再冒银狼的台词"。
+            // 所以紧接着换成银狼自己的成交台词节点（见 InstallAcceptDealDialogue）。
+            c.AddBasicDialog();
+            ArcExpressions.InstallAcceptDealDialogue(c);
+            FinishCreation(c);
+            return c;
+        }
+
+        /// <summary>每周供货的货单：刻录耗材 + 母盘芯片 + 整备耗材 + 1~2 件硬件。</summary>
+        private static void StockSupply()
+        {
+            // 她的"本周来过了"记在真正到店的那一刻，而不是排队的时刻：
+            // 排队了却因为打烊没送到时，下周还该照常来。
+            try { ArcState.SetValue(ArcState.VarLastSupplyDay, StoreStation.GetDayCounter()); }
+            catch { }
+
+            bool hasBurner = ArcScan.Count(delegate (GameItem it)
+            {
+                return it != null && (ArcMachines.IsBurner(it) || it.identifier == ArcMachines.IdBurner);
+            }) > 0;
+
+            if (!hasBurner || RNG.Roll(35)) Give(ArcMachines.IdBurner, false);
+            else Give(ArcMachines.IdBlankChip, false);
+
+            int blanks = 2 + RNG.GetRandomInt(0, 1);
+            for (int i = 0; i < blanks; i++) Give(ArcDiscs.IdBlank, false);
+
+            // 镜像（刻录源芯片）只从「当前可发行」的作品里挑：
+            // 空白盘打印芯片不算镜像 —— 它印的是空白盘，不能拿来假装供货里有货。
+            int chips = 1 + RNG.GetRandomInt(0, 1);
+            int day = ArcSupply.Today();
+            int chipsPlaced = 0;
+            for (int i = 0; i < chips; i++)
+            {
+                string chipId = ArcSupply.PickRandomMirrorChipId(day);
+                if (chipId == null) break;
+                if (Give(chipId, false)) chipsPlaced++;
+            }
+            if (chipsPlaced == 0)
+                ArcLog.Info("silver wolf supply: no eligible disc image on day " + day + " (blanks only)");
+
+            Give(ArcRefurbish.IdRefurbKit, false);
+            Give(ArcRefurbish.IdDiscPolish, false);
+            // 第三批「概率维修」：专用维修零件**每次**常规周供货加一份。
+            // 只走这条既有的周档，不额外注册来客、不改礼包/电话订单/已定台词，
+            // 也不动整备套件与修复膏这两个既有耗材的配额。
+            Give(ArcRepair.IdPart, false);
+            if (RNG.Roll(45)) Give(ArcStorage.IdCase, false);
+
+            int hw = 1 + RNG.GetRandomInt(0, 1);
+            for (int i = 0; i < hw; i++) Give(RandomHardwareId(), false);
+
+            ArcLog.Info("silver wolf supply stocked (burner=" + hasBurner + ", blanks=" + blanks
+                        + ", mirrors=" + chipsPlaced + ")");
+        }
+
+        private static readonly string[] HardwarePool =
+        {
+            "hw_gpu_mk1", "hw_gpu_mk2", "hw_gpu_mk3",
+            "hw_ram_32x", "hw_ram_64x", "hw_ram_128x",
+            "hw_console",
+        };
+
+        internal static string RandomHardwareId()
+        {
+            string id = HardwarePool[RNG.GetRandomInt(0, HardwarePool.Length - 1)];
+            // 四成是拆机翻新件：成色真相藏在真实条件里，放大镜才看得出来
+            if (RNG.Roll(40)) id += "_refurb";
+            return id;
+        }
+
+        internal static string RandomGpuId()
+        {
+            string[] pool = { "hw_gpu_mk1", "hw_gpu_mk2", "hw_gpu_mk3" };
+            return pool[RNG.GetRandomInt(0, pool.Length - 1)];
+        }
+
+        internal static string RandomRamId()
+        {
+            string[] pool = { "hw_ram_32x", "hw_ram_64x", "hw_ram_128x" };
+            return pool[RNG.GetRandomInt(0, pool.Length - 1)];
+        }
+
+        // ================================================================ 三、次日送货
+        internal static StoreClient CreateDelivery()
+        {
+            StoreClient c = NewClient(ArcSilverWolfLines.ClientIdDelivery);
+            c.clientIntent = StoreClient.ClientIntent.SELL;
+            c.dismissable = true;
+            string name = ArcSilverWolfLines.DisplayName;
+
+            string hello = ArcSilverWolfLines.PickLine(ArcSilverWolfLines.DeliveryGreetings);
+            if (string.IsNullOrEmpty(hello)) hello = ArcSilverWolfLines.IntroLine2;
+
+            Dialogue first = c.mainDialogue.SetText(name, hello);
+
+            OnceGate gate = new OnceGate();
+            Action deliver = (Action)(() =>
+            {
+                if (!gate.TryEnter()) return;
+                try { DeliverPendingPack(); }
+                catch (Exception e) { ArcLog.Error("silver wolf delivery failed", e); }
+            });
+            c.OnArrival = (Action)Delegate.Combine(c.OnArrival, deliver);
+            first.SetEndAction(deliver);
+
+            // 同 CreateSupply：只为 allDoneDialogue 才调 AddBasicDialog，
+            // 紧接着把 acceptDealDialogue 换成银狼专属成交台词。
+            c.AddBasicDialog();
+            ArcExpressions.InstallAcceptDealDialogue(c);
+            FinishCreation(c);
+            return c;
+        }
+
+        /// <summary>
+        /// 把电话里定的那包东西摆上柜台。
+        ///
+        /// 真正的实交逻辑在 <see cref="ArcDelivery"/>：这里只保留"到货了"这个入口。
+        /// 那边做的是**第三次**校验（下单预览 → 下单承诺 → 实际交付），并且：
+        ///   · 货单快照在下单那一刻就定下来并写进存档，交付时只补**未交件**；
+        ///   · 每放成一件、并且**确认它真的进了店里**，才把已交件数落盘；
+        ///   · 落位已成而回执写不下去时锁住那一件，以后补写，绝不再铸第二份；
+        ///   · 缺件时保留待单、不扣新冷却、不重排、不退款、不造补偿；
+        ///   · 「没有候选」「快照坏了」「无法落位」「全满销毁」在日志里分别写。
+        /// </summary>
+        private static void DeliverPendingPack()
+        {
+            ArcDelivery.DeliverPendingPack();
+        }
+
+        // ================================================================ 四、7699 加密专线
+        /// <summary>
+        /// 把 7699 注册进电话簿。三个必须处理的点（照同族模组的坑）：
+        ///   1. StorePhoneClient 构造时 phoneState = NotResponding，而 ShownInPhoneBook()
+        ///      只认 Cooldown/Regular **且 dialedBefore == true**，所以要显式改这两项；
+        ///   2. 老存档里的条目可能缺字段，逐项自愈；
+        ///   3. 名字走 LocHelper 补丁（见 ArcClientNamePatch），这里只填 locID。
+        /// </summary>
+        internal static void EnsurePhoneRegistered()
+        {
+            try
+            {
+                PlayerStore store = PlayerStore.Instance;
+                if (store == null || store.PhoneClientDict == null) return;
+                if (!ArcState.Has(ArcState.FlagIntroDone)) return;      // 还没见面，不该在地电话簿里
+
+                // 热重载 / 读档后 DialogFuncs 可能已重建，这里补一次
+                RegisterPhoneFuncIfNeeded();
+
+                long number = ArcSilverWolfLines.PhoneNumber;
+                StorePhoneClient client;
+                if (!store.PhoneClientDict.TryGetValue(number, out client) || client == null)
+                {
+                    client = new StorePhoneClient
+                    {
+                        displayName = ArcSilverWolfLines.DisplayName,
+                        locID = ArcSilverWolfLines.PhoneLocId,
+                        dialogFuncId = ArcSilverWolfLines.PhoneDialogFuncId,
+                        phoneClientType = StorePhoneClient.PhoneClientType.Supplier,
+                        cooldownDuration = ArcSilverWolfLines.PhoneCooldownDays,
+                        currentCooldown = 0,
+                        phoneState = StorePhoneClient.PhoneState.Regular,
+                        dialedBefore = true,
+                    };
+                    store.PhoneClientDict[number] = client;
+                    ArcLog.Info("silver wolf phone registered: " + number);
+                    return;
+                }
+
+                bool healed = false;
+                if (client.dialogFuncId != ArcSilverWolfLines.PhoneDialogFuncId)
+                { client.dialogFuncId = ArcSilverWolfLines.PhoneDialogFuncId; healed = true; }
+                if (client.locID != ArcSilverWolfLines.PhoneLocId)
+                { client.locID = ArcSilverWolfLines.PhoneLocId; healed = true; }
+                if (!client.dialedBefore) { client.dialedBefore = true; healed = true; }
+                if (client.cooldownDuration != ArcSilverWolfLines.PhoneCooldownDays)
+                { client.cooldownDuration = ArcSilverWolfLines.PhoneCooldownDays; healed = true; }
+                if (client.phoneState == StorePhoneClient.PhoneState.NotResponding ||
+                    client.phoneState == StorePhoneClient.PhoneState.None)
+                {
+                    client.phoneState = StorePhoneClient.PhoneState.Regular;
+                    healed = true;
+                }
+                if (healed) ArcLog.Info("silver wolf phone fields healed (" + number + ")");
+            }
+            catch (Exception e) { ArcLog.Error("silver wolf phone register failed", e); }
+        }
+
+        private static void RegisterPhoneFuncIfNeeded()
+        {
+            try
+            {
+                Func<StorePhoneClient, Dialogue> existing;
+                if (PhoneClientList.DialogFuncs.TryGetValue(ArcSilverWolfLines.PhoneDialogFuncId, out existing) && existing != null)
+                    return;
+                PhoneClientList.DialogFuncs[ArcSilverWolfLines.PhoneDialogFuncId] = CreatePhoneDialog;
+            }
+            catch (Exception e) { ArcLog.Warn("silver wolf phone func refresh failed: " + e.Message); }
+        }
+
+        private static Dialogue CreatePhoneDialog(StorePhoneClient client)
+        {
+            try
+            {
+                string name = ArcSilverWolfLines.DisplayName;
+
+                // 分支一：还没见过面（正常不会走到，防旧档串线）
+                if (!ArcState.Has(ArcState.FlagIntroDone))
+                    return SingleLine(name, ArcSilverWolfLines.PhoneNotReady);
+
+                // 分支二：货还在路上（UseService 之后进入 Cooldown）
+                if (client != null &&
+                    (client.phoneState == StorePhoneClient.PhoneState.Cooldown || client.currentCooldown > 0))
+                    return SingleLine(name, ArcSilverWolfLines.PhoneCooldown);
+
+                // 分支三：正常订货
+                //
+                // 布局约束（真机截图量出来的）：电话界面的选项列表从下往上排，
+                // 一屏只放得下 3 行 —— 第 4 行开始会被下方的背包窗口盖住，玩家点不到。
+                // 所以 4 个补给包做成两级菜单：一级最多 3 行，二级最多 3 行。
+                Dialogue hub = new Dialogue().SetText(name, ArcSilverWolfLines.PhoneHubPrompt);
+
+                Dialogue burnPage = new Dialogue().SetText(name, ArcSilverWolfLines.PhoneGroupBurnPrompt);
+                AddOrderOption(burnPage, client, ArcSilverWolfLines.PhoneOptBurnPack, PackType.BurnPack);
+                AddOrderOption(burnPage, client, ArcSilverWolfLines.PhoneOptMachinePack, PackType.MachinePack);
+                AddBackOption(burnPage, ArcSilverWolfLines.PhoneOptBack);
+
+                Dialogue hwPage = new Dialogue().SetText(name, ArcSilverWolfLines.PhoneGroupHardwarePrompt);
+                AddOrderOption(hwPage, client, ArcSilverWolfLines.PhoneOptHardwarePack, PackType.HardwarePack);
+                AddOrderOption(hwPage, client, ArcSilverWolfLines.PhoneOptRefurbPack, PackType.RefurbPack);
+                AddBackOption(hwPage, ArcSilverWolfLines.PhoneOptBack);
+
+                AddNavigationOption(hub, ArcSilverWolfLines.PhoneOptBurnGroup, burnPage);
+                AddNavigationOption(hub, ArcSilverWolfLines.PhoneOptHardwareGroup, hwPage);
+                AddOrderOption(hub, client, ArcSilverWolfLines.PhoneOptHangup, PackType.None);
+
+                if (PhoneUIManager.Instance != null && PhoneUIManager.Instance.isQuickDialCall)
+                    return hub;   // 电话簿直接点人，跳过开场白
+
+                Dialogue greeting = new Dialogue().SetText(name, ArcSilverWolfLines.PhoneGreeting);
+                greeting.SetNextDialogue(hub);
+                return greeting;
+            }
+            catch (Exception e)
+            {
+                ArcLog.Error("silver wolf phone dialog failed", e);
+                return PhoneDialogList.BugDialog();
+            }
+        }
+
+        private static void AddOrderOption(Dialogue hub, StorePhoneClient client, string label, PackType pack)
+        {
+            if (hub == null || string.IsNullOrEmpty(label)) return;
+            Dialogue pick = new Dialogue().SetText("PLAYER", label);
+            hub.AddChoice(DirectoryMaster.Item("$"), "no choice", "", pick, (Action)(() =>
+            {
+                try { PlaceOrder(client, pack, pick); }
+                catch (Exception e) { ArcLog.Error("silver wolf phone order failed", e); }
+            }));
+        }
+
+        /// <summary>纯跳转选项（一级菜单 → 二级菜单），不产生订单。</summary>
+        private static void AddNavigationOption(Dialogue from, string label, Dialogue target)
+        {
+            if (from == null || target == null || string.IsNullOrEmpty(label)) return;
+            Dialogue pick = new Dialogue().SetText("PLAYER", label);
+            pick.SetNextDialogue(target);
+            from.AddChoice(DirectoryMaster.Item("$"), "no choice", "", pick, (Action)null);
+        }
+
+        /// <summary>「回去重选」：回到订货中枢。</summary>
+        private static void AddBackOption(Dialogue from, string label)
+        {
+            if (from == null || string.IsNullOrEmpty(label)) return;
+            Dialogue back = new Dialogue().SetText(ArcSilverWolfLines.DisplayName, ArcSilverWolfLines.PhoneHubPrompt);
+            Dialogue pick = new Dialogue().SetText("PLAYER", label);
+            pick.SetNextDialogue(back);
+            from.AddChoice(DirectoryMaster.Item("$"), "no choice", "", pick, (Action)null);
+        }
+
+        /// <summary>
+        /// 下单：分配稳定订单号 → 记下包裹类型与货单快照 → UseService() 进冷却 → 次日由银狼送货上门结账。
+        /// 已经有一单在路上时挡住，避免同一天排出好几个送货员。
+        ///
+        /// 写盘顺序（006）：**先写编号、包裹、快照、回执计数，最后才竖 `sw_pack_pending` 这个总开关**。
+        /// 任何一步写不进去（ArcState 现在每个写入口都会读回核实）就整单作废：
+        /// 不清冷却、不排次日客、不挂待单 —— 绝不留下"有单但没有货单/编号"的坏单。
+        /// </summary>
+        private static void PlaceOrder(StorePhoneClient client, PackType pack, Dialogue host)
+        {
+            string name = ArcSilverWolfLines.DisplayName;
+
+            if (pack == PackType.None)
+            {
+                host.NextDialogue().SetText(name, ArcSilverWolfLines.PhoneHangupReply).SetEndAction(HangUp);
+                return;
+            }
+
+            if (ArcState.Has(ArcState.FlagPackPending))
+            {
+                host.NextDialogue()
+                    .SetText(name, "上一单还没送到呢，等收完货再订新的吧。")
+                    .SetEndAction(HangUp);
+                ArcLog.Info("silver wolf phone order skipped: a pack is already pending");
+                return;
+            }
+
+            // 承诺之前先核一次：整包今天配不配得齐。配不齐就**什么也不动** ——
+            // 不扣冷却、不挂待单、不排次日客，也不假装已经接单。
+            int day = ArcSupply.Today();
+            string deny;
+            if (!ArcDelivery.PackAvailable(pack, day, out deny))
+            {
+                host.NextDialogue().SetText(name, ArcMarketTexts.OrderNotAvailable).SetEndAction(HangUp);
+                ArcLog.Info("silver wolf phone order refused: pack=" + pack + " reason=" + deny);
+                return;
+            }
+
+            // 货单快照当场定下来并落盘：交付只会照着它补未交件，不会中途换货。
+            string buildReason;
+            List<string> manifest = ArcDelivery.BuildPackManifest(pack, day, out buildReason);
+            if (manifest == null || manifest.Count == 0)
+            {
+                host.NextDialogue().SetText(name, ArcMarketTexts.OrderNotAvailable).SetEndAction(HangUp);
+                ArcLog.Info("silver wolf phone order refused at manifest: pack=" + pack
+                            + " reason=" + (buildReason ?? "empty"));
+                return;
+            }
+
+            // 稳定编号：同一单之后一直用它来核对"落位 / 回执 / 锁"是不是同一笔。
+            int orderId;
+            if (!ArcState.TryNextPackOrderId(out orderId))
+            {
+                host.NextDialogue().SetText(name, ArcMarketTexts.OrderNotAvailable).SetEndAction(HangUp);
+                ArcLog.Warn("silver wolf phone order refused: could not allocate a stable order id");
+                return;
+            }
+
+            bool committed = ArcState.SetValue(ArcState.VarPendingPackOrder, orderId)
+                          && ArcState.SetValue(ArcState.VarPendingPack, (int)pack)
+                          && ArcDelivery.WriteManifest(manifest)
+                          && ArcState.SetText(ArcState.VarPendingPackLock, "")
+                          && ArcState.SetText(ArcState.VarPendingPackHeal, "");
+            if (!committed)
+            {
+                // 写不进去就什么都不留：不竖待单、不扣冷却、不排次日客。
+                ArcState.SetValue(ArcState.VarPendingPack, 0);
+                ArcState.SetText(ArcState.VarPendingPackItems, "");
+                ArcState.SetValue(ArcState.VarPendingPackOrder, 0);
+                host.NextDialogue().SetText(name, ArcMarketTexts.OrderNotAvailable).SetEndAction(HangUp);
+                ArcLog.Warn("silver wolf phone order refused: pack state could not be written and verified");
+                return;
+            }
+
+            // 总开关最后竖：它一旦为真，交付路径就会按上面这份编号+快照补货。
+            if (!ArcState.Set(ArcState.FlagPackPending))
+            {
+                ArcState.SetValue(ArcState.VarPendingPack, 0);
+                ArcState.SetText(ArcState.VarPendingPackItems, "");
+                ArcState.SetValue(ArcState.VarPendingPackOrder, 0);
+                host.NextDialogue().SetText(name, ArcMarketTexts.OrderNotAvailable).SetEndAction(HangUp);
+                ArcLog.Warn("silver wolf phone order refused: the pending flag could not be written");
+                return;
+            }
+
+            if (client != null)
+            {
+                try { client.UseService(); }
+                catch (Exception e) { ArcLog.Warn("silver wolf phone cooldown failed: " + e.Message); }
+            }
+            try { PlayerStore.Instance.QueueFuturClient(ArcSilverWolfLines.ClientIdDelivery, 1); }
+            catch (Exception e) { ArcLog.Error("silver wolf delivery queue failed", e); }
+
+            host.NextDialogue().SetText(name, ArcSilverWolfLines.PhoneConfirmOrder).SetEndAction(HangUp);
+            ArcLog.Info("silver wolf phone order placed: #" + orderId + " " + pack
+                        + " (" + manifest.Count + " item(s))");
+        }
+
+        private static Dialogue SingleLine(string name, string line)
+        {
+            return new Dialogue().SetText(name, line).SetEndAction(HangUp);
+        }
+
+        private static void HangUp()
+        {
+            try
+            {
+                if (PhoneUIManager.Instance != null) PhoneUIManager.Instance.OnPhoneDialogEnd();
+            }
+            catch (Exception e) { ArcLog.Error("silver wolf hang up failed", e); }
+        }
+
+        // ================================================================ 发货小工具
+        /// <summary>
+        /// "只做一次"的闸门：同一个动作同时挂在 OnArrival 与对话动作上时，
+        /// 用它拦住第二次 —— 上货 / 送货绝不能翻倍。
+        /// </summary>
+        private sealed class OnceGate
+        {
+            private bool _used;
+            internal bool TryEnter()
+            {
+                if (_used) return false;
+                _used = true;
+                return true;
+            }
+        }
+
+        /// <summary>
+        /// 把一件物品放到柜台上（owned=false 表示玩家还没买，需要付钱）。
+        /// 柜台满了会顺次退到后柜/背包/展示柜，只有整间店都满了才会销毁 —— 和原版赠送路径一致。
+        ///
+        /// 返回 true = 有**可证**的落位（原版接口本身不报成功，这里用 item.parentInventory 作回执）。
+        /// 调用方绝不能把「方法返回了」当成「货已经送到玩家手上」。
+        /// </summary>
+        private static bool Give(string identifier, bool owned)
+        {
+            if (string.IsNullOrEmpty(identifier)) return false;
+            try
+            {
+                GameItem item = DirectoryMaster.Item(identifier);
+                if (item == null)
+                {
+                    ArcLog.Warn("silver wolf item missing: " + identifier);
+                    return false;
+                }
+                GeneralHelper.SetItemOwned(item, owned);
+                GraphUtils.EmporiumTryAdd(EmporiumEntry.Instance.frontInvinvElement, item);
+                return item.parentInventory != null;
+            }
+            catch (Exception e)
+            {
+                ArcLog.Error("silver wolf give failed: " + identifier, e);
+                return false;
+            }
+        }
+    }
+}

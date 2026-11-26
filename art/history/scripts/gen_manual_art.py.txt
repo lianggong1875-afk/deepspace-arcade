@@ -1,0 +1,133 @@
+﻿# -*- coding: utf-8 -*-
+"""鉴定手册（Paper 图文）的美术：做旧纸底 + 三张对照插图。
+
+底图与插图都走 Textures/Items 之外的新 key，避免和物品图标抢命名。
+"""
+import math
+import os
+import random
+
+from PIL import Image, ImageDraw, ImageFilter
+
+D = r'D:\0TavernWeave\probably-stolen\mods\arcade\Textures\Items'
+PAPER = r'D:\0TavernWeave\probably-stolen\mods\arcade\Textures\Paper'
+SH = r'D:\0TavernWeave\probably-stolen\shots'
+os.makedirs(PAPER, exist_ok=True)
+
+TITLES = ['thatgame', 'brokenring', 'blackape', 'biohazard',
+          'wasteland', 'blockcraft', 'neon2077', 'starfield']
+
+
+def noise_layer(w, h, amount=14, seed=7):
+    rnd = random.Random(seed)
+    im = Image.new('L', (w, h))
+    px = im.load()
+    for y in range(h):
+        for x in range(w):
+            px[x, y] = 128 + rnd.randint(-amount, amount)
+    return im
+
+
+def paper_bg(w=900, h=1200):
+    base = Image.new('RGB', (w, h), (232, 226, 210))
+    # 纤维噪点
+    n = noise_layer(w, h, 10)
+    fibre = Image.merge('RGB', (n, n, n)).resize((w, h))
+    base = Image.blend(base, Image.blend(base, fibre, 0.5), 0.18)
+    # 四角压暗
+    vig = Image.new('L', (w, h), 0)
+    vp = vig.load()
+    for y in range(h):
+        for x in range(w):
+            dx = (x - w / 2.0) / (w / 2.0)
+            dy = (y - h / 2.0) / (h / 2.0)
+            d = min(1.0, math.sqrt(dx * dx + dy * dy) / 1.30)
+            vp[x, y] = int(255 * (d ** 2.6))
+    shade = Image.new('RGB', (w, h), (150, 140, 118))
+    base = Image.composite(shade, base, vig.point(lambda v: int(v * 0.55)))
+    # 装订线阴影（左侧）
+    dr = ImageDraw.Draw(base)
+    for i in range(26):
+        a = int(70 * (1 - i / 26.0))
+        dr.line([(i, 0), (i, h)], fill=(base.getpixel((0, 0))[0] - a // 3,
+                                        base.getpixel((0, 0))[1] - a // 3,
+                                        base.getpixel((0, 0))[2] - a // 3))
+    # 页边压痕
+    dr.rectangle([10, 10, w - 11, h - 11], outline=(198, 190, 170))
+    dr.rectangle([13, 13, w - 14, h - 14], outline=(214, 207, 188))
+    return base
+
+
+def comp(base_path, layers, size=256):
+    """底图 + 若干缺陷层合成。"""
+    base = Image.open(os.path.join(D, base_path + '.png')).convert('RGBA')
+    if base.size != (size, size):
+        base = base.resize((size, size), Image.LANCZOS)
+    out = Image.new('RGBA', (size, size), (0, 0, 0, 0))
+    out.alpha_composite(base)
+    for l in layers:
+        p = os.path.join(D, l + '.png')
+        if os.path.exists(p):
+            out.alpha_composite(Image.open(p).convert('RGBA').resize((size, size), Image.LANCZOS))
+    return out
+
+
+def card_grid(cells, cell=256, pad=10, bg=(0, 0, 0, 0), label_bar=0):
+    """把若干盘面横排成一张对照图，底部留标注条。"""
+    n = len(cells)
+    w = n * cell + (n + 1) * pad
+    h = cell + pad * 2 + label_bar
+    out = Image.new('RGBA', (w, h), bg)
+    for i, im in enumerate(cells):
+        x = pad + i * (cell + pad)
+        out.alpha_composite(im, (x, pad))
+    return out
+
+
+def build():
+    # 纸张由 gen_manual_paper_v2.py 单独生成（原版版式），这里不再覆盖
+
+    # ---------------- 图 1：正品结构 ----------------
+    good = comp('gd_hi_thatgame' if os.path.exists(os.path.join(D, 'gd_hi_thatgame.png')) else 'gd_face_thatgame', [])
+    broken = comp('gd_hi_thatgame', ['gd_def_seal'])
+    card_grid([good, broken]).save(os.path.join(D, 'arc_man_structure.png'))
+    print('structure ->', (card_grid([good, broken])).size)
+
+    # ---------------- 图 2：五种破绽 ----------------
+    cells = [comp('gd_hi_starfield', ['gd_def_seal']),
+             comp('gd_hi_starfield', ['gd_def_letter']),
+             comp('gd_hi_starfield', ['gd_def_serial']),
+             comp('gd_hi_starfield', ['gd_def_color']),
+             comp('gd_hi_starfield', ['gd_def_hub'])]
+    g = card_grid(cells)
+    g.save(os.path.join(D, 'arc_man_defects.png'))
+    print('defects ->', g.size)
+
+    # ---------------- 图 3：硬件翻新 ----------------
+    hw_new = Image.open(os.path.join(D, 'hw_gpu_mk2.png')).convert('RGBA')
+    hw_ram = Image.open(os.path.join(D, 'hw_ram_64x.png')).convert('RGBA')
+    W, H = 1024, 512
+    board = Image.new('RGBA', (W, H), (0, 0, 0, 0))
+    big = hw_new.resize((hw_new.width * 8, hw_new.height * 8), Image.NEAREST)
+    board.alpha_composite(big, ((W - big.width) // 2, 60))
+    big2 = hw_ram.resize((hw_ram.width * 6, hw_ram.height * 6), Image.NEAREST)
+    board.alpha_composite(big2, ((W - big2.width) // 2, 60 + big.height + 40))
+    board.save(os.path.join(D, 'arc_man_hardware.png'))
+    print('hardware ->', board.size)
+
+    # 预览
+    sheet = Image.new('RGBA', (1200, 460), (40, 38, 48, 255))
+    p = Image.open(os.path.join(PAPER, 'arc_man_page.png')).convert('RGBA').resize((300, 400))
+    sheet.alpha_composite(p, (10, 20))
+    d1 = Image.open(os.path.join(D, 'arc_man_structure.png')).convert('RGBA')
+    d1.thumbnail((560, 400))
+    sheet.alpha_composite(d1, (330, 20))
+    d2 = Image.open(os.path.join(D, 'arc_man_hardware.png')).convert('RGBA')
+    d2.thumbnail((300, 400))
+    sheet.alpha_composite(d2, (900, 20))
+    sheet.save(os.path.join(SH, 'manual-art.png'))
+    print('preview -> shots/manual-art.png')
+
+
+if __name__ == '__main__':
+    build()

@@ -1,0 +1,200 @@
+# -*- coding: utf-8 -*-
+"""从母版派生：8 款刻录源芯片 + 裸空白盘竖放 + 8 款盒装竖放。
+
+派生而不是重生成，是为了保证同一系列里的几何、描边、光照完全一致 ——
+只有主色和符号变，玩家才认得出"这是同一批东西的不同款式"。
+"""
+import math
+import os
+import sys
+
+from PIL import Image
+
+D = r'D:\0TavernWeave\probably-stolen\mods\arcade\Textures\Items'
+SH = r'D:\0TavernWeave\probably-stolen\shots'
+
+TITLES = ['thatgame', 'brokenring', 'blackape', 'biohazard',
+          'wasteland', 'blockcraft', 'neon2077', 'starfield']
+
+# 手动定主色（自动提取会把 blockcraft / neon2077 都抽成青色，撞色）
+MAIN_COLOR = {
+    'thatgame': (232, 96, 72),
+    'brokenring': (214, 176, 92),
+    'blackape': (224, 112, 52),
+    'biohazard': (86, 158, 96),
+    'wasteland': (208, 168, 62),
+    'blockcraft': (110, 190, 130),
+    'neon2077': (176, 96, 226),
+    'starfield': (108, 158, 226),
+}
+
+
+def dominant(path):
+    """取封面里最饱和的一簇颜色作为该款主色。"""
+    im = Image.open(path).convert('RGBA')
+    best, best_score = (120, 120, 130), -1
+    px = im.load()
+    for y in range(0, im.height, 2):
+        for x in range(0, im.width, 2):
+            r, g, b, a = px[x, y]
+            if a < 200:
+                continue
+            mx, mn = max(r, g, b), min(r, g, b)
+            sat = (mx - mn) / 255.0
+            val = mx / 255.0
+            if val < 0.25:
+                continue
+            score = sat * 1.6 + val * 0.7
+            if score > best_score:
+                best_score, best = score, (r, g, b)
+    return best
+
+
+def tint(base, src, dst):
+    """把 base 里接近 src 的像素替换为 dst 同色相的一组明暗。"""
+    im = base.copy()
+    px = im.load()
+    out = []
+    for y in range(im.height):
+        for x in range(im.width):
+            r, g, b, a = px[x, y]
+            if a < 40:
+                continue
+            d = (r - src[0]) ** 2 + (g - src[1]) ** 2 + (b - src[2]) ** 2
+            if d < 70 ** 2:
+                out.append((x, y))
+    for (x, y) in out:
+        r, g, b, a = px[x, y]
+        lum = (r + g + b) / 3.0 / 255.0
+        k = 0.55 + lum * 0.9
+        px[x, y] = (min(255, int(dst[0] * k)), min(255, int(dst[1] * k)),
+                    min(255, int(dst[2] * k)), a)
+    return im
+
+
+# ------------------------------------------------------------------ 芯片 8 款
+def make_chips():
+    base = Image.open(os.path.join(D, 'gd_chip_base.png')).convert('RGBA')
+    made = []
+    for key in TITLES:
+        col = MAIN_COLOR[key]
+        im = tint(base, (68, 147, 132), col)      # 母版青色 → 该款主色
+        im.save(os.path.join(D, 'gd_chip_' + key + '.png'))
+        made.append((key, im, col))
+        print('  chip %-11s -> %s' % (key, col))
+    return made
+
+
+# ------------------------------------------------------- 裸空白盘竖放 16x32
+def make_up_blank():
+    """复用裸盘竖放模板，把彩色带换成银色空白盘配色。"""
+    src = Image.open(os.path.join(D, 'gd_up_starfield.png')).convert('RGBA')
+    im = src.copy()
+    px = im.load()
+    for y in range(im.height):
+        for x in range(im.width):
+            r, g, b, a = px[x, y]
+            if a < 40:
+                continue
+            mx, mn = max(r, g, b), min(r, g, b)
+            if mx - mn > 26:                     # 有彩度的 → 去彩，压成银灰
+                g0 = int(0.299 * r + 0.587 * g + 0.114 * b)
+                g0 = int(150 + (g0 - 128) * 0.55)
+                g0 = max(96, min(214, g0))
+                px[x, y] = (g0, g0, min(255, g0 + 8), a)
+    im.save(os.path.join(D, 'gd_up_blank.png'))
+    print('  up_blank written')
+    return im
+
+
+# ------------------------------------------------- 盒装竖放 8 款 16x32
+def make_box_uprights(covers):
+    """竖立的游戏盒：盒框 + 缩小的封面。covers: {key: Image(256x256)}"""
+    W, H = 16, 32
+    C_EDGE = (41, 34, 52, 255)
+    C_SHELL = (95, 104, 104, 255)
+    C_SHELL_HI = (152, 164, 152, 255)
+    C_SHELL_LO = (62, 68, 70, 255)
+    made = []
+    for key, cover in covers.items():
+        im = Image.new('RGBA', (W, H), (0, 0, 0, 0))
+        px = im.load()
+        # 盒体轮廓（留 1px 透明边）
+        for y in range(1, H - 1):
+            for x in range(1, W - 1):
+                px[x, y] = C_SHELL
+        # 封面区：左右各留 2px 盒边，上下各留 3px
+        cx0, cx1 = 3, W - 4
+        cy0, cy1 = 4, H - 5
+        cw, ch = cx1 - cx0 + 1, cy1 - cy0 + 1
+        small = cover.convert('RGBA').resize((cw, ch), Image.LANCZOS)
+        im.paste(small, (cx0, cy0))
+        # 盒边框 + 高光
+        for x in range(0, W):
+            px[x, 0] = (0, 0, 0, 0) if x in (0, W - 1) else C_SHELL_LO
+            px[x, H - 1] = (0, 0, 0, 0) if x in (0, W - 1) else C_SHELL_LO
+        for y in range(1, H - 1):
+            px[1, y] = C_SHELL_HI
+            px[2, y] = C_SHELL_LO
+            px[W - 2, y] = C_SHELL_LO
+        # 外描边
+        for x in range(1, W - 1):
+            if px[x, 1][3]:
+                px[x, 1] = C_EDGE
+            if px[x, H - 2][3]:
+                px[x, H - 2] = C_EDGE
+        for y in range(1, H - 1):
+            px[0, y] = C_EDGE
+            px[W - 1, y] = C_EDGE
+        # 顶部一条盒脊亮带（模拟封膜反光）
+        for x in range(3, W - 3):
+            px[x, 2] = C_SHELL_HI
+        im.save(os.path.join(D, 'gd_box_up_' + key + '.png'))
+        made.append((key, im))
+        print('  box_up', key)
+    return made
+
+
+def sheet_preview(chips, boxes):
+    Z = 8
+    rows = 2
+    cw, ch = 20 * Z, 34 * Z
+    cols = 8
+    out = Image.new('RGBA', (cw * cols + 20, ch * rows + 20), (30, 28, 38, 255))
+    for i, (k, im, col) in enumerate(chips):
+        big = im.resize((im.width * Z, im.height * Z), Image.NEAREST)
+        bg = Image.new('RGBA', (16 * Z, 16 * Z), (78, 74, 94, 255))
+        bg.alpha_composite(big)
+        out.alpha_composite(bg, (10 + i * cw + (cw - 16 * Z) // 2, 10))
+    for i, (k, im) in enumerate(boxes):
+        big = im.resize((im.width * Z, im.height * Z), Image.NEAREST)
+        bg = Image.new('RGBA', (16 * Z, 32 * Z), (78, 74, 94, 255))
+        bg.alpha_composite(big)
+        out.alpha_composite(bg, (10 + i * cw + (cw - 16 * Z) // 2, 10 + 16 * Z + 20))
+    out.save(os.path.join(SH, 'chips-and-boxes.png'))
+    print('preview -> shots/chips-and-boxes.png')
+
+
+if __name__ == '__main__':
+    what = sys.argv[1] if len(sys.argv) > 1 else 'chips'
+    if what == 'chips':
+        make_chips()
+        make_up_blank()
+    elif what == 'boxes':
+        covers = {}
+        raw = os.path.join(os.path.dirname(os.path.abspath(__file__)), '_ai_raw')
+        for k in TITLES:
+            p = os.path.join(raw, 'cover_' + k + '.png')
+            if os.path.exists(p):
+                im = Image.open(p).convert('RGB')
+                w, h = im.size
+                side = min(w, h)
+                im = im.crop(((w - side) // 2, (h - side) // 2,
+                              (w - side) // 2 + side, (h - side) // 2 + side))
+                covers[k] = im.resize((256, 256), Image.LANCZOS)
+        if len(covers) < 8:
+            print('封面还没齐（现有 %d 张）' % len(covers))
+        else:
+            boxes = make_box_uprights(covers)
+            chips = [(k, Image.open(os.path.join(D, 'gd_chip_' + k + '.png')), None) for k in TITLES]
+            sheet_preview(chips, boxes)

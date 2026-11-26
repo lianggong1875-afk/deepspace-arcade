@@ -1,0 +1,180 @@
+# -*- coding: utf-8 -*-
+"""深空电玩 · 补充美术
+
+1) 竖放版光盘（16x32 = 1x2 格）：盒子竖着立在架上，露出盒脊与主题色。
+   8 款游戏各一张，右键「切换」在横放(2x2)/竖放(1x2)之间换。
+2) 空白盘打印芯片（16x16 = 1x1 格）：3D 打印机用的光盘成型模组。
+   沿用原版 printer_chip_* 的观感（深色板 + 金手指 + 青色标记）。
+"""
+import math
+import os
+from PIL import Image
+
+OUT = r"D:\0TavernWeave\probably-stolen\mods\arcade\Textures\Items"
+os.makedirs(OUT, exist_ok=True)
+
+C_OUT = (0x29, 0x22, 0x34, 255)
+C_DARK = (0x1A, 0x17, 0x22, 255)
+C_BOX = (0x2F, 0x2A, 0x3D, 255)
+C_BOX_HI = (0x44, 0x3D, 0x57, 255)
+C_GOLD = (0xD8, 0xB4, 0x5A, 255)
+C_GOLD_D = (0xA8, 0x86, 0x38, 255)
+C_CYAN = (0x6F, 0xE3, 0xE1, 255)
+C_CYAN_D = (0x2E, 0x8C, 0x97, 255)
+C_SILVER = (0x9A, 0xA3, 0xB8, 255)
+C_HI = (0xDD, 0xE4, 0xF0, 255)
+C_PCB = (0x2A, 0x2E, 0x38, 255)
+
+# 每款游戏的主题色（取自各自盘面主色）
+THEMES = {
+    "thatgame":   ((0x7A, 0x4B, 0xA8), (0xD8, 0x5A, 0x9A), (0xE8, 0x76, 0x3C)),
+    "brokenring": ((0x2E, 0x2A, 0x38), (0xD8, 0xB0, 0x4A), (0xF0, 0xE0, 0xA0)),
+    "blackape":   ((0x3A, 0x2A, 0x22), (0xE0, 0xB8, 0x4A), (0xC0, 0x4A, 0x4A)),
+    "biohazard":  ((0x1E, 0x2B, 0x22), (0x5F, 0xBF, 0x5F), (0x2B, 0x5A, 0x2B)),
+    "wasteland":  ((0xC8, 0xB0, 0x3A), (0x24, 0x1F, 0x14), (0x8A, 0x7A, 0x20)),
+    "blockcraft": ((0x4A, 0x6B, 0x3A), (0x7A, 0xC8, 0x5F), (0x7A, 0x5A, 0x3A)),
+    "neon2077":   ((0x24, 0x1E, 0x33), (0xC6, 0x4B, 0xD8), (0x38, 0xD8, 0xE0)),
+    "starfield":  ((0x1E, 0x2A, 0x44), (0x5A, 0x7A, 0xA8), (0xDD, 0xE4, 0xF0)),
+}
+
+
+def put(px, x, y, c, w, h):
+    if 0 <= x < w and 0 <= y < h:
+        px[x, y] = c
+
+
+def make_upright(key):
+    """16x32：竖立的碟盒，露出盒脊、主题色条与顶部封口。"""
+    W, H = 16, 32
+    im = Image.new("RGBA", (W, H), (0, 0, 0, 0))
+    px = im.load()
+    c0, c1, c2 = THEMES[key]
+
+    # 盒体
+    for y in range(2, H - 2):
+        for x in range(2, W - 2):
+            px[x, y] = C_BOX
+    # 描边
+    for x in range(2, W - 1):
+        px[x, 2] = C_OUT
+        px[x, H - 3] = C_OUT
+    for y in range(2, H - 2):
+        px[2, y] = C_OUT
+        px[W - 3, y] = C_OUT
+
+    # 盒脊（左侧亮条）
+    for y in range(4, H - 4):
+        px[3, y] = C_BOX_HI
+        px[4, y] = C_BOX_HI
+
+    # 正面主题色块（上中下三段，模拟封面）
+    for y in range(5, 13):
+        for x in range(5, W - 4):
+            px[x, y] = (c0[0], c0[1], c0[2], 255)
+    for y in range(13, 21):
+        for x in range(5, W - 4):
+            px[x, y] = (c1[0], c1[1], c1[2], 255)
+    for y in range(21, 27):
+        for x in range(5, W - 4):
+            px[x, y] = (c2[0], c2[1], c2[2], 255)
+
+    # 顶部封膜高光
+    for x in range(5, W - 4):
+        px[x, 4] = C_HI
+
+    # 防伪金标（右下角）
+    for y in range(24, 27):
+        for x in range(W - 7, W - 4):
+            px[x, y] = C_GOLD
+    px[W - 6, 25] = (255, 255, 255, 255)
+
+    # 落地阴影
+    for x in range(3, W - 2):
+        px[x, H - 2] = C_DARK
+
+    return im
+
+
+def make_chip():
+    """16x16：空白盘打印芯片（打印机模组）。"""
+    S = 16
+    im = Image.new("RGBA", (S, S), (0, 0, 0, 0))
+    px = im.load()
+
+    # 基板
+    for y in range(2, 14):
+        for x in range(1, 15):
+            px[x, y] = C_PCB
+    for x in range(1, 15):
+        px[x, 2] = C_OUT
+        px[x, 13] = C_OUT
+    for y in range(2, 14):
+        px[1, y] = C_OUT
+        px[14, y] = C_OUT
+
+    # 芯片本体（中央）
+    for y in range(5, 11):
+        for x in range(4, 12):
+            px[x, y] = (0x1F, 0x22, 0x2A, 255)
+    for x in range(4, 12):
+        px[x, 5] = C_SILVER
+    # 盘形标记（青）
+    cx, cy, r = 8.0, 8.0, 2.4
+    for y in range(S):
+        for x in range(S):
+            d = math.hypot(x + 0.5 - cx, y + 0.5 - cy)
+            if r - 1.0 <= d <= r + 0.4:
+                px[x, y] = C_CYAN
+            elif d < 0.9:
+                px[x, y] = C_DARK
+
+    # 金手指（底部）
+    for x in range(2, 14, 2):
+        px[x, 13] = C_GOLD
+        px[x + 1, 13] = C_GOLD_D
+    # 顶部缺口标记
+    px[2, 3] = C_CYAN_D
+    px[13, 3] = C_CYAN_D
+
+    return im
+
+
+def main():
+    n = 0
+    for key in THEMES:
+        im = make_upright(key)
+        p = os.path.join(OUT, "gd_up_%s.png" % key)
+        im.save(p)
+        n += 1
+    im = make_chip()
+    im.save(os.path.join(OUT, "gd_chip_blank.png"))
+    n += 1
+    print("写出 %d 张：竖放光盘 %d + 打印芯片 1" % (n, len(THEMES)))
+
+    # 预览
+    from PIL import ImageDraw
+    Z = 6
+    cell = 16 * Z + 18
+    sheet = Image.new("RGB", (cell * 9, 32 * Z + 40), (24, 22, 31))
+    dr = ImageDraw.Draw(sheet)
+    for i, key in enumerate(THEMES):
+        im = Image.open(os.path.join(OUT, "gd_up_%s.png" % key)).convert("RGBA")
+        big = im.resize((16 * Z, 32 * Z), Image.NEAREST)
+        bg = Image.new("RGBA", big.size, (24, 22, 31, 255))
+        bg.alpha_composite(big)
+        x = i * cell + 8
+        sheet.paste(bg.convert("RGB"), (x, 8))
+        dr.text((x, 32 * Z + 12), key[:7], fill=(185, 190, 205))
+    chip = Image.open(os.path.join(OUT, "gd_chip_blank.png")).convert("RGBA")
+    big = chip.resize((16 * Z, 16 * Z), Image.NEAREST)
+    bg = Image.new("RGBA", big.size, (24, 22, 31, 255))
+    bg.alpha_composite(bg.convert("RGB") and big) if False else bg.alpha_composite(big)
+    x = 8 * cell + 8
+    sheet.paste(bg.convert("RGB"), (x, 8))
+    dr.text((x, 32 * Z + 12), "chip", fill=(150, 235, 180))
+    sheet.save(r"D:\0TavernWeave\probably-stolen\shots\arcade-extra-art.png")
+    print("预览 -> shots/arcade-extra-art.png")
+
+
+if __name__ == "__main__":
+    main()

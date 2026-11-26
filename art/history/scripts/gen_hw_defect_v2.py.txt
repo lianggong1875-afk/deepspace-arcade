@@ -1,0 +1,1022 @@
+# -*- coding: utf-8 -*-
+"""深空电玩 · 硬件缺陷层 v3（按型号出题版）
+
+v2 的毛病（GPT-6.2-sol 复审 + 真机截图确认）：
+  七个型号共用五个光盘检查位，缺陷层也只是"通用五项"按型号复制一份：
+    · 三根内存条上画了风扇油污、白色保修贴纸、金色供电口 —— 底图上根本没有这些部件；
+    · MK-I 短板卡没有外接供电口，却也能被指认"供电接口"；
+    · 螺丝层贴在内存条导光条上方，属于"改了名字就交货"。
+  结果：玩家即使完全照检查项去指，也会因为指了一处**看不见的东西**而判错。
+
+v3 的做法：
+  1) 每个型号一张固定题面（与 ArcHardware.Models 一一对应），
+     五个存档位在这件硬件上各自映射到它自己真实存在的五个部位；
+  2) 每一层都**先量底图真实像素**（轮廓 alpha、金手指带、螺丝圆心、
+     导光条青色带、鳍片齿、连接器块、铭牌框、触点排…），再在这些像素上作画；
+  3) 硬断言：层的非透明像素必须落在底图轮廓内（pad 还必须落在金手指带内），
+     且每层至少有若干像素、色差足够大 —— 保证小视图能定位、镜片里能辨认；
+  4) 不再产出 hw_def_* 这种"通用兜底"图层（缺图时宁可不画，也不回落到错误部件）。
+
+用法：
+    python gen_hw_defect_v2.py              # 图层 + 微距图 + 硬断言
+    python gen_hw_defect_v2.py layers       # 只重出图层
+    python gen_hw_defect_v2.py paper        # 只重出微距图
+    python gen_hw_defect_v2.py check        # 只跑硬断言（CI 用）
+    python gen_hw_defect_v2.py cleanup      # 删掉 v2 时期的错图层（源目录 + 部署目录）
+"""
+import math
+import os
+import random
+import sys
+
+from PIL import Image, ImageDraw
+
+D = r'D:\0TavernWeave\probably-stolen\mods\arcade\Textures\Items'
+PAPER = r'D:\0TavernWeave\probably-stolen\mods\arcade\Textures\Paper'
+DEPLOY_DIRS = [r'D:\steam\steamapps\common\Probably Stolen\Mods\DeepSpaceArcade\Textures\Items',
+               r'D:\steam\steamapps\common\Probably Stolen\Mods\DeepSpaceArcade\Textures\Paper']
+S = 256
+
+# ============================================================================
+# 型号题面 —— 与 ArcHardware.Models 的 (Hi, Slots[].Key) 必须逐项一致，
+# 顺序就是 ARC_CHK_* 五个存档位的顺序。
+# ============================================================================
+SHEET = [
+    ('gpu_mk1', 'hw_hi_gpu1', ['screw', 'pad', 'hub', 'bracket', 'smd']),
+    ('gpu_mk2', 'hw_hi_gpu', ['screw', 'pad', 'hub', 'power', 'bracket']),
+    ('gpu_mk3', 'hw_hi_gpu3', ['screw', 'pad', 'hub', 'power', 'light']),
+    ('ram_32x', 'hw_hi_ram_bare', ['pad', 'chip', 'smd', 'edge', 'flux']),
+    ('ram_64x', 'hw_hi_ram', ['screw', 'fin', 'bar', 'pad', 'seam']),
+    ('ram_128x', 'hw_hi_ram_dual', ['screw', 'fin', 'bar', 'pad', 'notch']),
+    ('console', 'hw_hi_console', ['screw', 'pin', 'hub', 'plate', 'conn']),
+]
+
+# 每个型号要删掉的 v2 期错图层（源目录 + 部署目录一起删）
+STALE = {
+    'hw_hi_ram_bare': ['bearing', 'label', 'power', 'screw'],
+    'hw_hi_ram': ['bearing', 'label', 'power', 'screw', 'fins'],
+    'hw_hi_ram_dual': ['bearing', 'label', 'power', 'screw'],
+    'hw_hi_console': ['pad', 'label', 'bearing', 'power', 'screw'],
+    'hw_hi_gpu1': ['label', 'bearing', 'power', 'screw', 'pad'],
+    'hw_hi_gpu': ['label', 'bearing', 'power', 'screw', 'pad'],
+    'hw_hi_gpu3': ['label', 'bearing', 'power', 'screw', 'pad'],
+}
+
+# ============================================================================
+# 真实像素几何（全部在 256x256 底图坐标里量取）
+# ============================================================================
+# 螺丝圆心：亮色圆环 blob 的质心，人工核对过 grid 图
+SCREWS = {
+    'hw_hi_gpu1': [(45, 67), (148, 67), (45, 162), (148, 162)],     # 散热器四角
+    'hw_hi_gpu': [(36, 82), (239, 82), (36, 161), (239, 161)],
+    'hw_hi_gpu3': [(35, 84), (244, 84), (34, 150), (244, 150)],
+    'hw_hi_ram': [(41, 112), (215, 112)],                            # 马甲两颗固定螺丝
+    'hw_hi_ram_dual': [(25, 130), (232, 130)],
+    'hw_hi_console': [(41, 45), (92, 45), (41, 94), (92, 94),        # CPU 支架四颗
+                      (28, 32), (148, 32)],                          # 机箱框架两颗
+}
+SCREW_R = {
+    'hw_hi_gpu1': 6, 'hw_hi_gpu': 5, 'hw_hi_gpu3': 5,
+    'hw_hi_ram': 5, 'hw_hi_ram_dual': 6, 'hw_hi_console': 4,
+}
+
+# 风扇轴心（只有真有三片叶轮的型号才有）：圆心 + 轮毂半径
+HUBS = {
+    'hw_hi_gpu1': (97, 112, 15),
+    'hw_hi_gpu': (81, 122, 15),          # 只标左侧那颗（题面写"A 侧风扇轮毂"）
+    'hw_hi_gpu3': (133, 122, 14),        # 三风扇，标中间那颗
+    'hw_hi_console': (201, 109, 12),
+}
+
+# 金手指带（横向条带；只在这一条里画 pad 层）
+PAD_BAND = {
+    'hw_hi_gpu1': (98, 186, 199, 197),
+    'hw_hi_gpu': (54, 182, 173, 190),
+    'hw_hi_gpu3': (65, 173, 185, 183),
+    'hw_hi_ram_bare': (6, 156, 248, 166),
+    'hw_hi_ram': (12, 168, 243, 176),
+    'hw_hi_ram_dual': (9, 162, 246, 176),
+}
+
+# 8pin 外接供电口（MK-II / MK-III 才有）
+POWER_BOX = {
+    'hw_hi_gpu': (178, 50, 212, 70),
+    'hw_hi_gpu3': (198, 58, 233, 79),
+}
+
+# 顶部灯条（只有 MK-III 有）
+LIGHT_BOX = {'hw_hi_gpu3': (44, 71, 189, 83)}
+
+# 挡板（左侧竖直金属片）
+BRACKET_BOX = {
+    'hw_hi_gpu1': (1, 45, 24, 210),
+    'hw_hi_gpu': (2, 66, 21, 202),
+}
+
+# 板载元件区（只有 MK-I 这块短板把 PCB 露在散热罩右侧）
+SMD_BOX = {'hw_hi_gpu1': (163, 60, 246, 172)}
+
+# 裸条四颗颗粒（黑块）
+RAM_BARE_CHIPS = [(22, 91, 57, 146), (78, 91, 113, 146),
+                  (139, 91, 175, 146), (196, 91, 232, 146)]
+# 裸条颗粒之间的贴片元件簇
+RAM_BARE_SMD = [(63, 103, 74, 130), (121, 103, 134, 130), (181, 103, 193, 130)]
+# 裸条防呆缺口 + 板边
+RAM_BARE_NOTCH = (120, 146, 142, 168)
+RAM_BARE_FLUX = (7, 145, 247, 157)
+
+# 马甲条散热鳍片（顶部梳齿）
+RAM_FIN_BOX = {'hw_hi_ram': (10, 76, 246, 99), 'hw_hi_ram_dual': (10, 74, 246, 112)}
+# 导光条（青色）
+RAM_BAR_BOX = {'hw_hi_ram': (26, 128, 230, 143), 'hw_hi_ram_dual': (44, 118, 211, 145)}
+# 壳体接缝
+RAM_SEAM_BOX = {'hw_hi_ram': (14, 143, 242, 152)}
+# 顶部缺口
+RAM_NOTCH_BOX = {'hw_hi_ram_dual': (94, 84, 154, 114)}
+
+# 终端：底部触点排 / 铭牌 / 双排连接器
+CONSOLE_PIN_BOX = (20, 216, 152, 228)
+CONSOLE_PLATE_BOX = (165, 169, 238, 208)
+CONSOLE_CONN_BOX = (106, 40, 144, 117)
+
+SUFFIXES = ['screw', 'pad', 'hub', 'bracket', 'smd', 'power', 'light',
+            'chip', 'edge', 'flux', 'fin', 'bar', 'seam', 'notch',
+            'pin', 'plate', 'conn']
+
+
+# ============================================================================
+# 基础工具
+# ============================================================================
+def lum(p):
+    return 0.299 * p[0] + 0.587 * p[1] + 0.114 * p[2]
+
+
+def load(name):
+    return Image.open(os.path.join(D, name + '.png')).convert('RGBA')
+
+
+class Canvas(object):
+    """底图 + 待写出的缺陷层；所有写入都夹在底图 alpha 之内。"""
+
+    def __init__(self, base):
+        self.base = base
+        self.w, self.h = base.size
+        self.bpx = base.load()
+        self.alp = base.split()[3].load()
+        self.layer = Image.new('RGBA', base.size, (0, 0, 0, 0))
+        self.lp = self.layer.load()
+        self.touched = 0
+        self.maxdelta = 0
+
+    def inside(self, x, y):
+        return 0 <= x < self.w and 0 <= y < self.h and self.alp[x, y] > 0
+
+    def blend(self, x, y, target, k):
+        """把底图像素按 k 混向 target，写进缺陷层（保持全不透明，叠上去就是新颜色）。"""
+        if k <= 0.004 or not self.inside(x, y):
+            return
+        r, g, b, _ = self.bpx[x, y]
+        tr, tg, tb = target
+        nr = int(r * (1 - k) + tr * k)
+        ng = int(g * (1 - k) + tg * k)
+        nb = int(b * (1 - k) + tb * k)
+        self.lp[x, y] = (max(0, min(255, nr)), max(0, min(255, ng)),
+                         max(0, min(255, nb)), 255)
+        self.touched += 1
+        d = max(abs(nr - r), abs(ng - g), abs(nb - b))
+        if d > self.maxdelta:
+            self.maxdelta = d
+
+    def shade(self, x, y, k):
+        """变暗 / 变亮（k<0 变暗，k>0 提亮）。"""
+        if not self.inside(x, y):
+            return
+        r, g, b, _ = self.bpx[x, y]
+        if k < 0:
+            f = 1.0 + k
+            tgt = (int(r * f), int(g * f), int(b * f))
+        else:
+            tgt = (int(r + (255 - r) * k), int(g + (255 - g) * k), int(b + (255 - b) * k))
+        self.blend(x, y, tgt, 1.0)
+
+    def warm(self, x, y, k, tone=(150, 104, 36)):
+        self.blend(x, y, tone, k)
+
+
+def inbox(x, y, box):
+    return box[0] <= x <= box[2] and box[1] <= y <= box[3]
+
+
+def gauss(d, sigma):
+    return math.exp(-(d * d) / (2.0 * sigma * sigma))
+
+
+# ============================================================================
+# 各个部位的缺陷画法
+# ============================================================================
+def draw_screw(cv, cx, cy, r, slip=True, chip=True):
+    """十字口拧花 + 螺帽边缘掉漆 + 罩壳上露白。"""
+    rnd = random.Random(cx * 131 + cy * 17 + r)
+    base = (32, 31, 36)
+    for y in range(cy - r - 3, cy + r + 4):
+        for x in range(cx - r - 3, cx + r + 4):
+            if not cv.inside(x, y):
+                continue
+            d = math.hypot(x + 0.5 - cx, y + 0.5 - cy)
+            if d > r + 3:
+                continue
+            ang = math.atan2(y + 0.5 - cy, x + 0.5 - cx)
+            # 螺帽环：斜着被起子蹭掉一层 —— 只在一侧吃光
+            if d <= r + 0.6:
+                dirw = 0.55 + 0.45 * math.cos(ang - 0.7)
+                k = 0.30 * dirw * gauss(d - r * 0.8, r * 0.55)
+                if slip:
+                    k += 0.22 * gauss(d - r * 0.55, r * 0.4) * max(0.0, math.cos(ang + 2.3))
+                cv.blend(x, y, base, min(0.72, k))
+            # 十字口变成 X：两条斜向刻痕
+            if slip and d <= r * 0.9:
+                u = (x + 0.5 - cx)
+                v = (y + 0.5 - cy)
+                if abs(u - v) < 0.85 or abs(u + v) < 0.85:
+                    cv.blend(x, y, (22, 21, 25), 0.80)
+    # 罩壳上被起子刮掉的漆：几粒露白 + 一道划痕
+    if chip:
+        for _ in range(5):
+            ang = rnd.random() * math.tau
+            d = r + 1.2 + rnd.random() * 2.4
+            x = int(round(cx + math.cos(ang) * d))
+            y = int(round(cy + math.sin(ang) * d))
+            cv.blend(x, y, (196, 199, 194), 0.55 + rnd.random() * 0.25)
+        x0 = cx + r + 2
+        for i in range(int(r + 1)):
+            cv.blend(x0 + i, cy - int(r * 0.4) + i // 2, (58, 56, 62), 0.45)
+
+
+def draw_hub(cv, cx, cy, r):
+    """轮毂外圈深色油印 + 扇叶根部积灰（只有真有风扇的型号才用）。"""
+    rnd = random.Random(int(cx) * 131 + int(cy) * 17 + 7)
+    for y in range(cy - r - 6, cy + r + 7):
+        for x in range(cx - r - 6, cx + r + 7):
+            if not cv.inside(x, y):
+                continue
+            d = math.hypot(x + 0.5 - cx, y + 0.5 - cy)
+            if d > r + 5:
+                continue
+            ang = math.atan2(y + 0.5 - cy, x + 0.5 - cx)
+            ring = gauss(d - (r * 0.74), r * 0.30)
+            wob = 0.70 + 0.30 * math.sin(ang * 3.0 + 1.1) * math.cos(ang * 2.0)
+            k = ring * wob * 0.50
+            cv.blend(x, y, (34, 27, 21), min(0.66, k))
+    # 扇叶根部旧灰：只落在本来就暗的缝隙里
+    for _ in range(300):
+        ang = rnd.random() * math.tau
+        d = r + 1.0 + rnd.random() * (r * 1.9)
+        x = int(round(cx + math.cos(ang) * d))
+        y = int(round(cy + math.sin(ang) * d))
+        if not cv.inside(x, y):
+            continue
+        r0, g0, b0, a0 = cv.bpx[x, y]
+        if a0 < 200 or lum((r0, g0, b0)) > 96:
+            continue
+        cv.blend(x, y, (52, 44, 34), 0.30 + rnd.random() * 0.32)
+
+
+def draw_pad(cv, band):
+    """只在金手指带里做镀层磨痕 + 根部助焊剂发黄。"""
+    rnd = random.Random(band[0] * 7919 + band[1] * 13 + band[3])
+    x0, y0, x1, y1 = band
+    span = max(1, y1 - y0)
+    streak = set()
+    for _ in range(3):
+        sx = rnd.randint(x0, max(x0, x1 - 4))
+        for i in range(rnd.randint(2, 4)):
+            streak.add(sx + i)
+    for x in range(x0, x1 + 1):
+        wave = (math.sin(x * 0.47) + 0.55 * math.sin(x * 1.31 + 1.7)
+                + 0.28 * math.sin(x * 2.9 + 0.3))
+        dull = 0.16 + 0.05 * wave
+        if x in streak:
+            dull += 0.13
+        y_wear = y0 + int(round(span * 0.55))
+        for y in range(y0, y1 + 1):
+            if not cv.inside(x, y):
+                continue
+            r, g, b, a = cv.bpx[x, y]
+            if a < 128:
+                continue
+            if r < 70 and g < 70:          # 指缝里的暗线别动
+                continue
+            k = dull
+            if abs(y - y_wear) <= 1:
+                k += 0.16               # 插拔磨损带
+            if (x * 7 + y * 11) % 23 == 0:
+                k += 0.10               # 细打磨颗粒
+            cv.blend(x, y, (120, 88, 34), min(0.72, k))
+    # 焊盘根部一圈助焊剂琥珀黄（只压在带子最上一行）
+    for x in range(x0, x1 + 1):
+        for y in (y0, y0 + 1):
+            if not cv.inside(x, y):
+                continue
+            r, g, b, a = cv.bpx[x, y]
+            if a < 128:
+                continue
+            w = 0.50 if y == y0 else 0.26
+            if (x * 5 + y) % 7 == 0:
+                w += 0.12
+            cv.blend(x, y, (198, 150, 48), w)
+
+
+def draw_bracket(cv, box):
+    """挡板折角压弯 + 喷漆崩裂 + 锈色。"""
+    x0, y0, x1, y1 = box
+    for y in range(y0, y1 + 1):
+        for x in range(x0, x1 + 1):
+            if not cv.inside(x, y):
+                continue
+            # 一条斜折痕
+            crease = (y - y0) - (x - x0) * 0.9 - (y1 - y0) * 0.46
+            if abs(crease) < 1.6:
+                cv.blend(x, y, (46, 44, 48), 0.55)
+            elif abs(crease) < 3.4:
+                cv.blend(x, y, (150, 152, 148), 0.20)
+    # 折痕两端的掉漆与锈斑
+    mid = (y0 + y1) // 2
+    for (nx, ny, n) in ((x0 + 1, mid - 18, 7), (x1 - 1, mid + 14, 6)):
+        rnd = random.Random(nx * 31 + ny)
+        for _ in range(n):
+            x = nx + rnd.randint(-2, 2)
+            y = ny + rnd.randint(-4, 4)
+            cv.blend(x, y, (188, 186, 178), 0.60)
+        for _ in range(n // 2):
+            x = nx + rnd.randint(-1, 2)
+            y = ny + rnd.randint(-5, 5)
+            cv.blend(x, y, (120, 66, 32), 0.45)
+
+
+def draw_smd_board(cv, box):
+    """板载元件：一颗立式元件根部发黑 + 旁边焊点泛黄。"""
+    x0, y0, x1, y1 = box
+    # 直接按量好的位置：MK-I 板右侧下缘那颗立式元件 (217,145)-(235,161)
+    cx, cy = 226, 153
+    for y in range(cy - 12, cy + 13):
+        for x in range(cx - 13, cx + 14):
+            if not cv.inside(x, y):
+                continue
+            d = math.hypot(x + 0.5 - cx, y + 0.5 - cy)
+            if d > 12:
+                continue
+            if y > cy - 1:
+                cv.blend(x, y, (34, 30, 28), 0.34 * gauss(d, 8.0) + 0.10)
+            if 8.5 < d < 11.5:
+                cv.blend(x, y, (150, 104, 36), 0.34)     # 助焊剂黄圈
+    # 旁边那颗小板子上元件：发暗 + 一条裂纹
+    for y in range(120, 145):
+        for x in range(182, 202):
+            if not cv.inside(x, y):
+                continue
+            r, g, b, a = cv.bpx[x, y]
+            if a < 128 or lum((r, g, b)) > 120:
+                continue
+            cv.blend(x, y, (28, 26, 24), 0.30)
+    for i in range(7):
+        cv.blend(186 + i, 132 + i // 2, (188, 190, 184), 0.55)
+
+
+def draw_power(cv, box):
+    """8pin 外接供电：塑料发黄 + 针脚内侧黑印 + 一根针歪了。"""
+    x0, y0, x1, y1 = box
+    for y in range(y0, y1 + 1):
+        for x in range(x0, x1 + 1):
+            if not cv.inside(x, y):
+                continue
+            r, g, b, a = cv.bpx[x, y]
+            if a < 128:
+                continue
+            l = lum((r, g, b))
+            if l < 70:
+                cv.blend(x, y, (138, 110, 58), 0.50)       # 塑料发黄
+            else:
+                cv.blend(x, y, (60, 56, 48), 0.42)         # 针脚内侧黑印
+    # 一根针被插歪：在口沿上补一小段亮金属
+    px0 = x0 + 6
+    for i in range(3):
+        cv.blend(px0 + i, y0 + 1, (206, 204, 196), 0.75)
+    cv.blend(px0 + 3, y0 + 2, (168, 166, 158), 0.60)
+
+
+def draw_light(cv, box):
+    """顶部灯条：一截发暗、亮度不匀。"""
+    x0, y0, x1, y1 = box
+    cx = (x0 + x1) / 2.0
+    for y in range(y0, y1 + 1):
+        for x in range(x0, x1 + 1):
+            if not cv.inside(x, y):
+                continue
+            r, g, b, a = cv.bpx[x, y]
+            if a < 128:
+                continue
+            if not (g > 110 and b > 90 and r < 160):
+                continue
+            k = 0.62 * gauss(x - (cx - 18), 14.0)
+            if x > x1 - 6:
+                k = max(k, 0.34)
+            cv.blend(x, y, (26, 74, 80), min(0.85, k))
+    # 断口：一根 1px 的暗缝
+    for y in range(y0, y1 + 1):
+        cv.blend(int(cx + 24), y, (18, 44, 48), 0.85)
+
+
+def draw_chip(cv, rects):
+    """颗粒封装：表面打磨成雾面 + 印字重贴 + 边角崩瓷。"""
+    for idx, (x0, y0, x1, y1) in enumerate(rects):
+        if idx % 2 == 0:
+            continue                        # 只动第 2、4 颗
+        cx = (x0 + x1) / 2.0
+        cy = (y0 + y1) / 2.0
+        for y in range(y0, y1 + 1):
+            for x in range(x0, x1 + 1):
+                if not cv.inside(x, y):
+                    continue
+                r, g, b, a = cv.bpx[x, y]
+                if a < 128 or lum((r, g, b)) > 110:
+                    continue            # 只磨黑封装面，不碰边缘高光
+                band = math.sin((x + y) * 0.62) * 0.5 + 0.5
+                cv.blend(x, y, (108, 106, 104), 0.10 + 0.16 * band)
+        # 后贴的印字：一块比原位置偏移 2px 的深色矩形 + 一行浅色字
+        rnd = random.Random(x0 * 13 + y0)
+        for y in range(int(cy) - 4, int(cy) + 8):
+            for x in range(int(cx) - 11, int(cx) + 9):
+                if not cv.inside(x, y):
+                    continue
+                r, g, b, a = cv.bpx[x, y]
+                if a < 128 or lum((r, g, b)) > 110:
+                    continue
+                cv.blend(x, y, (18, 18, 22), 0.55)
+        for x in range(int(cx) - 9, int(cx) + 7, 2):
+            cv.blend(x, int(cy) + 3, (168, 170, 164), 0.55)
+            if rnd.random() < 0.5:
+                cv.blend(x + 1, int(cy) + 3, (150, 152, 146), 0.40)
+        # 右上角崩瓷：露出底下的陶瓷白
+        for dx, dy in ((0, 0), (1, 0), (0, 1), (2, 0), (1, 1)):
+            cv.blend(x1 - 2 + dx, y0 + 1 + dy, (196, 198, 192), 0.70)
+
+
+def draw_ram_smd(cv, clusters):
+    """板上贴片：两簇发黑、一簇只剩空焊盘 + 助焊剂黄晕。"""
+    for idx, (x0, y0, x1, y1) in enumerate(clusters):
+        for y in range(y0, y1 + 1):
+            for x in range(x0, x1 + 1):
+                if not cv.inside(x, y):
+                    continue
+                r, g, b, a = cv.bpx[x, y]
+                if a < 128:
+                    continue
+                l = lum((r, g, b))
+                if idx < 2:
+                    if l > 120:                      # 元件本体（米黄）→ 烧黑
+                        cv.blend(x, y, (26, 24, 22), 0.82)
+                    else:
+                        cv.blend(x, y, (140, 100, 40), 0.35)
+                else:
+                    if l > 120:                      # 元件消失，只剩焊盘
+                        cv.blend(x, y, (150, 128, 70), 0.55)
+                    else:
+                        cv.blend(x, y, (120, 92, 36), 0.28)
+        # 每簇周围一圈助焊剂
+        for y in range(y0 - 2, y1 + 3):
+            for x in range(x0 - 1, x1 + 2):
+                if not cv.inside(x, y):
+                    continue
+                if inbox(x, y, (x0, y0, x1, y1)):
+                    continue
+                if (x + y) % 3 == 0:
+                    cv.warm(x, y, 0.22)
+
+
+def draw_edge(cv, notch):
+    """板边与防呆缺口：崩角 + 细裂纹 + 边缘缺口。"""
+    nx0, ny0, nx1, ny1 = notch
+    # 缺口边缘崩一角：沿缺口左右两条竖边做锯齿
+    rnd = random.Random(nx0 * 71 + ny0)
+    for x in range(nx0, nx1 + 1):
+        for y in range(ny0, ny1 + 1):
+            if not cv.inside(x, y):
+                continue
+            r, g, b, a = cv.bpx[x, y]
+            if a < 128:
+                continue
+            # 缺口轮廓内侧 2px 崩掉一块，露出浅色断口
+            d = min(abs(x - nx0), abs(x - nx1))
+            if d <= 1 and y > ny0 + 2:
+                cv.blend(x, y, (186, 188, 180), 0.55 + 0.25 * rnd.random())
+            elif d == 2:
+                cv.blend(x, y, (52, 40, 30), 0.40)
+    # 三条细裂纹，从缺口上沿往板里走
+    for k in range(3):
+        sx = nx0 + 2 + k * 6
+        for i in range(rnd.randint(6, 11)):
+            cv.blend(sx + i, ny0 - i, (208, 210, 202), 0.40)
+    # 板子左右两端的崩边
+    for base_x in (2, 253):
+        for i in range(9):
+            y = 96 + i * 5
+            x = base_x + (0 if i % 2 else 1)
+            cv.blend(x, y, (198, 200, 192), 0.45)
+            cv.blend(x + (-1 if base_x < 128 else 1), y + 1, (40, 32, 28), 0.40)
+
+
+def draw_flux(cv, box):
+    """颗粒底部焊点助焊剂残渍：不规则的琥珀色带。"""
+    x0, y0, x1, y1 = box
+    rnd = random.Random(x0 * 31 + y0 * 7 + x1)
+    for y in range(y0, y1 + 1):
+        for x in range(x0, x1 + 1):
+            if not cv.inside(x, y):
+                continue
+            r, g, b, a = cv.bpx[x, y]
+            if a < 128:
+                continue
+            top = 1.0 - (y - y0) / float(max(1, y1 - y0))
+            wave = 0.5 + 0.5 * math.sin(x * 0.23 + 1.7)
+            k = 0.44 * top * (0.55 + 0.45 * wave)
+            if (x * 3 + y * 5) % 11 == 0:
+                k += 0.14
+            if rnd.random() < 0.06:
+                k += 0.12
+            cv.warm(x, y, min(0.72, k), tone=(146, 106, 30))
+
+
+def draw_fin(cv, box):
+    """散热鳍片：齿缝积灰 + 三片齿尖压弯。"""
+    x0, y0, x1, y1 = box
+    rnd = random.Random(x0 * 17 + y1 * 5)
+    # 每一列在该带内的亮像素跨度 —— 用来分出「齿」和「齿缝」
+    cols = {}
+    for x in range(x0, x1 + 1):
+        ys = [y for y in range(y0, y1 + 1)
+              if cv.inside(x, y) and lum(cv.bpx[x, y][:3]) > 120]
+        if ys:
+            cols[x] = (min(ys), max(ys))
+    if not cols:
+        return
+    xs = sorted(cols.keys())
+    tooth = [x for x in xs if cols[x][1] - cols[x][0] >= (y1 - y0) * 0.45]
+    tooth_set = set(tooth)
+    # 1) 齿缝积灰：本来近黑的缝里填上灰褐色，一眼就看出是洗不掉的旧灰
+    for x in range(x0, x1 + 1):
+        if x in tooth_set:
+            continue
+        for y in range(y0 + 1, y1):
+            if not cv.inside(x, y):
+                continue
+            r, g, b, a = cv.bpx[x, y]
+            if a < 128 or lum((r, g, b)) > 120:
+                continue
+            k = 0.26 + 0.18 * rnd.random()
+            if (x + y) % 5 == 0:
+                k += 0.12
+            cv.blend(x, y, (104, 92, 64), min(0.60, k))
+    # 2) 三片齿尖压弯：齿顶压暗 + 折出一道亮边
+    runs = []
+    run = [tooth[0]] if tooth else []
+    for i in range(1, len(tooth)):
+        if tooth[i] == tooth[i - 1] + 1:
+            run.append(tooth[i])
+        else:
+            runs.append(run)
+            run = [tooth[i]]
+    if run:
+        runs.append(run)
+    runs = [r for r in runs if len(r) >= 2]
+    for t in runs[1:4]:
+        ty = min(cols[x][0] for x in t)
+        for x in t:
+            cv.blend(x, ty, (238, 240, 232), 0.85)
+            cv.blend(x, ty + 1, (36, 36, 42), 0.85)
+            cv.blend(x, ty + 2, (44, 44, 50), 0.55)
+        # 折下来的那一截影子落到旁边那道缝里
+        sx = t[-1] + 1
+        for y in range(ty + 1, ty + 5):
+            cv.blend(sx, y, (30, 28, 30), 0.55)
+
+
+def draw_bar(cv, box, dual=False):
+    """导光条：一段发暗 / 偏色 + 一道裂纹。"""
+    x0, y0, x1, y1 = box
+    if dual:
+        bands = [(y0, (y0 + y1) // 2 - 1), ((y0 + y1) // 2 + 1, y1)]
+    else:
+        bands = [(y0, y1)]
+    for bi, (by0, by1) in enumerate(bands):
+        for y in range(by0, by1 + 1):
+            for x in range(x0, x1 + 1):
+                if not cv.inside(x, y):
+                    continue
+                r, g, b, a = cv.bpx[x, y]
+                if a < 128:
+                    continue
+                if not (g > 110 and b > 85):
+                    continue
+                if bi == 0:
+                    k = 0.62 * gauss(x - (x0 + (x1 - x0) * 0.42), (x1 - x0) * 0.22)
+                    if x > x1 - 8:
+                        k = max(k, 0.38)            # 端头发黄
+                    cv.blend(x, y, (28, 96, 92), min(0.70, k))
+                else:
+                    cv.blend(x, y, (34, 78, 74), 0.10)
+    # 裂纹：一道 1px 暗缝，斜着划过整条
+    cx = x0 + int((x1 - x0) * 0.72)
+    for y in range(y0, y1 + 1):
+        cv.blend(cx + (y - y0) // 7, y, (22, 62, 62), 0.80)
+
+
+def draw_seam(cv, box):
+    """壳体接缝：撬痕 + 沿缝崩漆。"""
+    x0, y0, x1, y1 = box
+    rnd = random.Random(x0 * 53 + y1 * 3)
+    # 一条连续的暗缝（带轻微起伏），撬过的那一段两侧卷边
+    for x in range(x0, x1 + 1):
+        yy = y0 + (1 if (x // 7) % 2 else 0)
+        for y in (yy, yy + 1):
+            if not cv.inside(x, y):
+                continue
+            if 44 <= x <= 118:
+                cv.blend(x, y, (30, 28, 32), 0.72)          # 被撬开的那一段
+                cv.blend(x, yy - 1, (196, 198, 190), 0.40)  # 上沿卷起的漆边
+                cv.blend(x, yy + 2, (120, 80, 34), 0.30)    # 缝里渗出的锈
+            else:
+                cv.blend(x, y, (46, 44, 48), 0.34)
+    # 两个明确的小翘口
+    for px in (48, 104):
+        for i in range(4):
+            cv.blend(px + i, y0 - 1, (214, 216, 208), 0.82)
+            cv.blend(px + i, y0, (28, 26, 30), 0.80)
+            cv.blend(px + i, y0 + 1, (28, 26, 30), 0.60)
+        for i in range(2):
+            cv.blend(px + i, y0 + 2, (140, 92, 32), 0.40)
+    # 右端沿缝崩掉一小片漆
+    for i in range(18):
+        cv.blend(170 + i, y0 + (i % 2), (188, 190, 182), 0.45)
+
+
+def draw_notch(cv, box):
+    """顶部缺口：崩掉一块 + 毛刺 + 应力裂纹。"""
+    x0, y0, x1, y1 = box
+    rnd = random.Random(x0 * 91 + y0)
+    cx = (x0 + x1) // 2
+    for y in range(y0, y1 + 1):
+        for x in range(x0, x1 + 1):
+            if not cv.inside(x, y):
+                continue
+            r, g, b, a = cv.bpx[x, y]
+            if a < 128:
+                continue
+            # 缺口左右两条侧壁：下半截崩掉
+            d = min(abs(x - x0), abs(x - x1))
+            if d <= 1 and y > y0 + 6:
+                cv.blend(x, y, (188, 190, 182), 0.55 + 0.20 * rnd.random())
+            elif d == 2 and y > y0 + 8:
+                cv.blend(x, y, (44, 38, 36), 0.45)
+    # 缺口底面崩出一道斜口
+    for i in range(9):
+        cv.blend(cx - 4 + i, y0 + 6 + i // 3, (200, 202, 194), 0.62)
+        cv.blend(cx - 4 + i, y0 + 7 + i // 3, (30, 28, 30), 0.55)
+    # 两道应力裂纹往鳍片根部走
+    for k in (0, 1):
+        sx = cx - 8 + k * 16
+        for i in range(8):
+            cv.blend(sx + (1 if i % 2 else 0), y0 - i, (206, 208, 200), 0.42)
+
+
+def draw_console_pin(cv, box):
+    """底部触点：几格氧化发黑 + 边缘点蚀绿斑（不碰上方走线）。"""
+    x0, y0, x1, y1 = box
+    rnd = random.Random(x0 * 29 + y0)
+    target = []
+    x = x0 + 3
+    while x < x1 - 2:
+        target.append(x)
+        x += 14
+    pick = [target[1], target[3], target[5]] if len(target) > 5 else target[:3]
+    for px in pick:
+        for dx in range(0, 6):
+            for y in range(y0, y1 + 1):
+                xx = px + dx
+                if not cv.inside(xx, y):
+                    continue
+                r, g, b, a = cv.bpx[xx, y]
+                if a < 128:
+                    continue
+                cv.blend(xx, y, (30, 30, 26), 0.72)
+        for y in (y0, y0 + 1):
+            cv.blend(px, y, (86, 132, 86), 0.45)
+            cv.blend(px + 5, y, (86, 132, 86), 0.45)
+        if rnd.random() < 0.8:
+            cv.blend(px + 2, y0 + 1, (150, 96, 34), 0.40)
+
+
+def draw_plate(cv, box):
+    """机身铭牌：划痕 + 一角翘起 + 右半印刷发淡。"""
+    x0, y0, x1, y1 = box
+    # 右半边的条码整片发淡（不做点阵抖动，避免看起来像噪点）
+    fade_from = x0 + (x1 - x0) * 0.58
+    for y in range(y0 + 2, y1 - 4):
+        for x in range(int(fade_from), x1 - 3):
+            if not cv.inside(x, y):
+                continue
+            r, g, b, a = cv.bpx[x, y]
+            if a < 128 or lum((r, g, b)) > 150:
+                continue
+            cv.blend(x, y, (226, 220, 200), 0.62)
+    # 一道长划痕，从上左斜到下右
+    for i in range(int((x1 - x0) * 0.7)):
+        x = x0 + 6 + i
+        y = y0 + 7 + i // 3
+        cv.blend(x, y, (74, 70, 60), 0.78)
+        if cv.inside(x, y + 1):
+            cv.blend(x, y + 1, (240, 236, 220), 0.35)
+    # 右上角翘起：一条亮边 + 底下一道影
+    for i in range(10):
+        for j in range(5):
+            cv.blend(x0 + (x1 - x0) - 4 + (i - j), y0 + 4 + j, (244, 240, 224), 0.80)
+    for i in range(11):
+        cv.blend(x0 + (x1 - x0) - 4 + (i - 5), y0 + 9, (54, 50, 44), 0.60)
+    # 右下角贴纸边角卷起来
+    for i in range(7):
+        for j in range(3):
+            cv.blend(x1 - 2 - i, y1 - 1 - j, (240, 236, 220), 0.72)
+    for i in range(7):
+        cv.blend(x1 - 2 - i, y1 - 4, (58, 54, 48), 0.55)
+
+
+def draw_conn(cv, box):
+    """双排连接器：壳体边沿发黄 + 断针 / 歪针。"""
+    x0, y0, x1, y1 = box
+    for y in range(y0, y1 + 1):
+        for x in range(x0, x1 + 1):
+            if not cv.inside(x, y):
+                continue
+            r, g, b, a = cv.bpx[x, y]
+            if a < 128:
+                continue
+            l = lum((r, g, b))
+            if l >= 95:
+                continue
+            dx = min(x - x0, x1 - x)
+            dy = min(y - y0, y1 - y)
+            if dx <= 3 or dy <= 3:
+                cv.blend(x, y, (138, 112, 58), 0.52)      # 只有口沿发黄
+            elif l < 55:
+                cv.blend(x, y, (34, 32, 34), 0.20)
+    # 断掉三根针：把那一格的亮针抹成壳体色
+    for k in range(3):
+        py = y0 + 10 + k * 16
+        for dy in range(0, 4):
+            for x in range(x0 + 5, x1 - 4):
+                cv.blend(x, py + dy, (26, 24, 26), 0.72)
+    # 歪出去的两根针：在口沿外露出亮金属
+    for i in range(4):
+        cv.blend(x0 + 1 + i, y0 + 34, (206, 204, 194), 0.82)
+        cv.blend(x0 + 2 + i, y0 + 35, (186, 184, 174), 0.62)
+    for i in range(4):
+        cv.blend(x1 - 4 + i, y0 + 58, (204, 202, 192), 0.80)
+    # 口沿被撬过的白痕
+    for i in range(6):
+        cv.blend(x0 + 8 + i, y0 + 2, (216, 214, 204), 0.55)
+
+
+# ============================================================================
+# 出图
+# ============================================================================
+def save(img, name, dirs=(D,)):
+    for d in dirs:
+        if os.path.isdir(d):
+            img.save(os.path.join(d, name + '.png'))
+    print('  ->', name + '.png', img.size)
+
+
+def build_layer(hi, suffix):
+    base = load(hi)
+    cv = Canvas(base)
+    if suffix == 'screw':
+        r = SCREW_R[hi]
+        pts = SCREWS[hi]
+        for i, (cx, cy) in enumerate(pts):
+            draw_screw(cv, cx, cy, r, slip=(i % 2 == 0), chip=(i < 3))
+    elif suffix == 'pad':
+        draw_pad(cv, PAD_BAND[hi])
+    elif suffix == 'hub':
+        cx, cy, r = HUBS[hi]
+        draw_hub(cv, cx, cy, r)
+    elif suffix == 'bracket':
+        draw_bracket(cv, BRACKET_BOX[hi])
+    elif suffix == 'smd':
+        if hi == 'hw_hi_ram_bare':
+            draw_ram_smd(cv, RAM_BARE_SMD)
+        else:
+            draw_smd_board(cv, SMD_BOX[hi])
+    elif suffix == 'power':
+        draw_power(cv, POWER_BOX[hi])
+    elif suffix == 'light':
+        draw_light(cv, LIGHT_BOX[hi])
+    elif suffix == 'chip':
+        draw_chip(cv, RAM_BARE_CHIPS)
+    elif suffix == 'edge':
+        draw_edge(cv, RAM_BARE_NOTCH)
+    elif suffix == 'flux':
+        draw_flux(cv, RAM_BARE_FLUX)
+    elif suffix == 'fin':
+        draw_fin(cv, RAM_FIN_BOX[hi])
+    elif suffix == 'bar':
+        draw_bar(cv, RAM_BAR_BOX[hi], dual=(hi == 'hw_hi_ram_dual'))
+    elif suffix == 'seam':
+        draw_seam(cv, RAM_SEAM_BOX[hi])
+    elif suffix == 'notch':
+        draw_notch(cv, RAM_NOTCH_BOX[hi])
+    elif suffix == 'pin':
+        draw_console_pin(cv, CONSOLE_PIN_BOX)
+    elif suffix == 'plate':
+        draw_plate(cv, CONSOLE_PLATE_BOX)
+    elif suffix == 'conn':
+        draw_conn(cv, CONSOLE_CONN_BOX)
+    else:
+        raise SystemExit('未知部位: ' + suffix)
+    return cv
+
+
+def build_layers():
+    print('[layers] 按型号出题，重出 35 张专属缺陷层')
+    problems = []
+    for key, hi, slots in SHEET:
+        for suffix in slots:
+            cv = build_layer(hi, suffix)
+            save(cv.layer, hi + '_def_' + suffix)
+            print('     %-16s %-8s touched=%4d maxdelta=%3d'
+                  % (hi, suffix, cv.touched, cv.maxdelta))
+            if cv.touched < 120:
+                problems.append('%s_def_%s 只改了 %d 像素，小视图里看不见'
+                                % (hi, suffix, cv.touched))
+            if cv.maxdelta < 45:
+                problems.append('%s_def_%s 最大色差只有 %d，镜片里也辨认不出'
+                                % (hi, suffix, cv.maxdelta))
+    return problems
+
+
+def cleanup():
+    """删掉 v2 时期的错图层（源目录 + 部署目录），否则静态审计会报孤儿。"""
+    removed = []
+    for hi, sufs in STALE.items():
+        for s in sufs:
+            name = hi + '_def_' + s + '.png'
+            for d in (D, PAPER) + tuple(DEPLOY_DIRS):
+                p = os.path.join(d, name)
+                if os.path.exists(p):
+                    os.remove(p)
+                    removed.append(p)
+    for key in ('hw_def_screw', 'hw_def_pad', 'hw_def_bearing', 'hw_def_label', 'hw_def_power'):
+        name = key + '.png'
+        for d in (D, PAPER) + tuple(DEPLOY_DIRS):
+            p = os.path.join(d, name)
+            if os.path.exists(p):
+                os.remove(p)
+                removed.append(p)
+    print('[cleanup] 删除 %d 个旧图层文件' % len(removed))
+    for p in removed:
+        print('   -', p)
+
+
+# ============================================================================
+# 微距对比图（手册用）
+# ============================================================================
+FIG_W, FIG_H = 692, 340
+PANE_W = 346
+CROP = 115
+ZOOM = 3
+
+
+def pane(base, layer, origin, crop=CROP, zoom=ZOOM):
+    ox, oy = origin
+    box = (ox, oy, ox + crop, oy + crop)
+    piece = base.crop(box)
+    if layer is not None:
+        piece = piece.copy()
+        piece.alpha_composite(layer.crop(box))
+    return piece.resize((crop * zoom, crop * zoom), Image.NEAREST)
+
+
+def build_figure(out_name, hi, def_suffix, origin, crop=CROP, zoom=ZOOM):
+    base = load(hi)
+    lp = os.path.join(D, hi + '_def_' + def_suffix + '.png')
+    if not os.path.exists(lp):
+        raise SystemExit('缺缺陷层: ' + lp)
+    layer = Image.open(lp).convert('RGBA')
+    fig = Image.new('RGBA', (FIG_W, FIG_H), (0, 0, 0, 0))
+    fig.alpha_composite(pane(base, None, origin, crop, zoom), (0, 0))
+    fig.alpha_composite(pane(base, layer, origin, crop, zoom), (FIG_W - PANE_W + 1, 0))
+    dr = ImageDraw.Draw(fig)
+    for y in range(0, FIG_H, 9):
+        dr.line([(PANE_W, y), (PANE_W, min(FIG_H - 1, y + 4))], fill=(120, 116, 108, 120))
+    save(fig, out_name, dirs=(PAPER, D))
+
+
+FIGURES = [
+    ('arc_fig_hw_pad', 'hw_hi_gpu1', 'pad', (91, 96)),
+    ('arc_fig_hw_fan', 'hw_hi_gpu1', 'hub', (38, 60)),
+    ('arc_fig_hw_screw', 'hw_hi_gpu1', 'screw', (30, 52)),
+    ('arc_fig_hw_power', 'hw_hi_gpu', 'power', (162, 27), 69, 5),
+    ('arc_fig_ram_chip', 'hw_hi_ram_bare', 'chip', (16, 84)),
+    ('arc_fig_ram_bar', 'hw_hi_ram', 'bar', (55, 86)),
+    ('arc_fig_console', 'hw_hi_console', 'plate', (140, 130)),
+]
+
+
+def build_paper():
+    print('[paper] 重出微距插图')
+    for fig in FIGURES:
+        build_figure(*fig)
+
+
+# ============================================================================
+# 硬断言
+# ============================================================================
+def check_layer_inside(path, base, band=None):
+    lay = Image.open(path).convert('RGBA')
+    if lay.size != base.size:
+        return ['%s 尺寸 %s != 底图 %s' % (os.path.basename(path), lay.size, base.size)]
+    lp = lay.split()[3].load()
+    ap = base.split()[3].load()
+    w, h = lay.size
+    bad = []
+    for y in range(h):
+        for x in range(w):
+            if lp[x, y] == 0:
+                continue
+            if ap[x, y] == 0:
+                bad.append((x, y))
+            elif band is not None and not inbox(x, y, band):
+                bad.append((x, y))
+    if bad:
+        return ['%s 越界 %d px，例如 %s' % (os.path.basename(path), len(bad), bad[:5])]
+    return []
+
+
+def run_check():
+    problems = []
+    wanted = set()
+    for key, hi, slots in SHEET:
+        base = load(hi)
+        for suffix in slots:
+            name = hi + '_def_' + suffix + '.png'
+            wanted.add(name[:-4])
+            p = os.path.join(D, name)
+            if not os.path.exists(p):
+                problems.append('缺层 ' + name)
+                continue
+            band = PAD_BAND.get(hi) if suffix == 'pad' else None
+            problems += check_layer_inside(p, base, band)
+            # 层的非透明像素量：小视图可辨认与镜片可辨认的下限
+            lay = Image.open(p).convert('RGBA')
+            n = sum(lay.getchannel('A').histogram()[1:])
+            if n < 100:
+                problems.append('%s 只有 %d 个像素' % (name, n))
+    # 磁盘上不许留下题面之外的 hw_hi_*_def_* 层
+    for dirpath in (D, PAPER):
+        if not os.path.isdir(dirpath):
+            continue
+        for f in sorted(os.listdir(dirpath)):
+            stem = os.path.splitext(f)[0]
+            if f.endswith('.png') and '_def_' in stem and stem.startswith('hw_'):
+                if stem not in wanted:
+                    problems.append('多余/过期缺陷层 %s（%s）' % (f, os.path.basename(dirpath)))
+            if f.endswith('.png') and stem.startswith('hw_def_'):
+                problems.append('通用兜底图 %s 必须删掉（会画出不存在的部件）' % f)
+    # 微距图
+    for fig in FIGURES:
+        out = fig[0]
+        p = os.path.join(PAPER, out + '.png')
+        if not os.path.exists(p):
+            problems.append('缺 ' + out + '.png')
+        elif Image.open(p).size != (FIG_W, FIG_H):
+            problems.append('%s 尺寸 %s != %dx%d' % (out, Image.open(p).size, FIG_W, FIG_H))
+    print('=' * 64)
+    if problems:
+        print('[FAIL] %d 项' % len(problems))
+        for p in problems[:60]:
+            print('  x', p)
+        return 1
+    print('[PASS] %d 张专属缺陷层全部零越界、尺寸合规、像素量达标' % len(wanted))
+    return 0
+
+
+if __name__ == '__main__':
+    mode = sys.argv[1] if len(sys.argv) > 1 else 'all'
+    rc = 0
+    if mode == 'cleanup':
+        cleanup()
+        raise SystemExit(0)
+    if mode in ('all', 'layers'):
+        rc |= 1 if build_layers() else 0
+    if mode in ('all', 'paper'):
+        build_paper()
+    rc |= run_check()
+    sys.exit(1 if rc else 0)

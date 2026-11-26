@@ -1,0 +1,174 @@
+# -*- coding: utf-8 -*-
+"""游戏光盘 / 刻录机 · 32x32 物品图标（几何精确绘制，硬边像素）。
+
+AI 母版缩到 32px 会糊，所以物品图标这一层用几何算法直接画：
+圆盘按"点到圆心距离"逐像素判定，硬边、可控、配色与游戏本体一致。
+"""
+import math
+import os
+from PIL import Image
+
+OUT = os.path.join(os.path.dirname(os.path.abspath(__file__)), "disc_art")
+os.makedirs(OUT, exist_ok=True)
+S = 32
+
+# 调色板（描边沿用我们物品一直在用的 #292234）
+C_OUTLINE = (0x29, 0x22, 0x34, 255)
+C_DARK = (0x1A, 0x17, 0x22, 255)
+C_BOX = (0x2F, 0x2A, 0x3D, 255)
+C_BOX_HI = (0x44, 0x3D, 0x57, 255)
+C_SILVER = (0x9A, 0xA3, 0xB8, 255)
+C_SILVER_D = (0x6E, 0x76, 0x8C, 255)
+C_HI = (0xDD, 0xE4, 0xF0, 255)
+C_CYAN = (0x6F, 0xE3, 0xE1, 255)
+C_CYAN_D = (0x2E, 0x8C, 0x97, 255)
+C_GOLD = (0xE0, 0xC0, 0x70, 255)
+C_PAPER = (0xC2, 0xB4, 0x9A, 255)
+C_RED = (0xC0, 0x4A, 0x4A, 255)
+C_DIRT = (0x6B, 0x5F, 0x4C, 255)
+C_LED = (0x8F, 0xF2, 0xB0, 255)
+
+
+def new_img():
+    return Image.new("RGBA", (S, S), (0, 0, 0, 0))
+
+
+def put(px, x, y, c):
+    if 0 <= x < S and 0 <= y < S:
+        px[x, y] = c
+
+
+def disc(px, cx, cy, r_out, r_in, face, edge, highlight=True, hub=None):
+    """画一张盘：外缘描边环 + 盘面 + 中央孔。"""
+    hub = hub if hub is not None else C_DARK
+    for y in range(S):
+        for x in range(S):
+            dx, dy = x + 0.5 - cx, y + 0.5 - cy
+            d2 = dx * dx + dy * dy
+            if d2 > (r_out + 0.6) ** 2:
+                continue
+            if d2 >= (r_out - 1.0) ** 2:
+                px[x, y] = edge                     # 外缘描边
+            elif d2 <= (r_in + 0.2) ** 2:
+                px[x, y] = hub                      # 中央孔
+            elif r_in > 0 and d2 <= (r_in + 1.1) ** 2:
+                px[x, y] = edge                     # 孔缘
+            else:
+                col = face
+                if highlight:
+                    ang = math.atan2(dy, dx)        # 左上高光弧 + 右下暗弧
+                    if -2.6 < ang < -1.5 and d2 > ((r_out + r_in) * 0.42) ** 2:
+                        col = C_HI
+                    elif 0.5 < ang < 1.6 and d2 > ((r_out + r_in) * 0.5) ** 2:
+                        col = C_CYAN_D if face in (C_CYAN, C_SILVER) else col
+                px[x, y] = col
+
+
+def rect(px, x0, y0, x1, y1, fill, border=None):
+    for y in range(y0, y1 + 1):
+        for x in range(x0, x1 + 1):
+            if border and (x in (x0, x1) or y in (y0, y1)):
+                px[x, y] = border
+            else:
+                px[x, y] = fill
+
+
+# ---------------------------------------------------------------- 空白盘
+def make_blank():
+    im = new_img(); px = im.load()
+    disc(px, 16, 16, 13, 3.2, C_SILVER, C_OUTLINE, highlight=True)
+    # 中央一圈青荧光（可刻录面）
+    for y in range(S):
+        for x in range(S):
+            dx, dy = x + 0.5 - 16, y + 0.5 - 16
+            d = math.hypot(dx, dy)
+            if 5.0 < d < 5.9:
+                px[x, y] = C_CYAN_D
+    return im
+
+
+# ---------------------------------------------------------------- 正版（硬盒 + 金防伪）
+def make_genuine():
+    im = new_img(); px = im.load()
+    rect(px, 2, 3, 29, 28, C_BOX, C_OUTLINE)          # 盒体
+    rect(px, 4, 5, 27, 26, C_DARK)                    # 盒内
+    disc(px, 16, 16, 9.4, 2.6, C_CYAN, C_OUTLINE, highlight=True)
+    # 右上角金色防伪贴
+    for y in range(3, 8):
+        for x in range(25, 30):
+            px[x, y] = C_GOLD
+    px[27, 4] = (255, 255, 255, 255)
+    px[28, 5] = C_DARK
+    px[26, 6] = C_DARK
+    # 盒脊高光
+    for x in range(4, 28):
+        px[x, 5] = C_BOX_HI
+    return im
+
+
+# ---------------------------------------------------------------- 盗版（裸盘 + 红手写 + 污渍）
+def make_pirated():
+    im = new_img(); px = im.load()
+    # 纸套（比盘略大的一层，露出边缘）
+    for y in range(2, 30):
+        for x in range(2, 30):
+            if 6 <= x <= 25 and 3 <= y <= 28:
+                px[x, y] = C_PAPER
+    disc(px, 16, 15, 11.5, 2.8, C_SILVER, C_OUTLINE, highlight=True)
+    # 盘面划痕（几条暗线）
+    for i in range(6):
+        px[11 + i, 10 + (i % 2)] = C_SILVER_D
+        px[18 + (i % 3), 20 - i] = C_SILVER_D
+    # 右上红色手写记号
+    for i in range(5):
+        px[24 + i // 2, 2 + i] = C_RED
+    px[23, 2] = C_RED; px[27, 6] = C_RED
+    # 左下污渍
+    for i in range(3):
+        px[4 + i, 27] = C_DIRT
+        px[5 + i, 28] = C_DIRT
+    return im
+
+
+# ---------------------------------------------------------------- 刻录机
+def make_burner():
+    im = new_img(); px = im.load()
+    rect(px, 2, 6, 29, 26, C_BOX, C_OUTLINE)          # 机身
+    rect(px, 4, 8, 27, 12, C_DARK)                    # 顶部槽区
+    for x in range(6, 26, 2):                         # 槽口细齿
+        px[x, 10] = C_BOX_HI
+    rect(px, 4, 14, 27, 15, C_CYAN, None)             # 青色指示灯带
+    for x in range(6, 26, 3):
+        px[x, 15] = C_CYAN_D
+    # 前面板出盘口
+    rect(px, 6, 17, 25, 23, C_DARK, C_OUTLINE)
+    for y in range(18, 23):
+        for x in range(7, 25):
+            px[x, y] = C_SILVER if y % 2 == 0 else C_SILVER_D
+    px[8, 19] = C_CYAN; px[22, 21] = C_CYAN
+    # 侧边散热竖线 + 电源灯
+    for y in range(8, 24, 3):
+        px[28, y] = C_BOX_HI
+    px[5, 24] = C_LED
+    return im
+
+
+MAKERS = {
+    "disc_blank": make_blank,
+    "disc_genuine": make_genuine,
+    "disc_pirated": make_pirated,
+    "burner_machine": make_burner,
+}
+
+
+def main():
+    for name, fn in MAKERS.items():
+        im = fn()
+        p32 = os.path.join(OUT, "%s_px32.png" % name)
+        im.save(p32)
+        im.resize((128, 128), Image.NEAREST).save(os.path.join(OUT, "%s_px128.png" % name))
+        print("写出", os.path.basename(p32))
+
+
+if __name__ == "__main__":
+    main()

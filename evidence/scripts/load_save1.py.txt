@@ -1,0 +1,112 @@
+# -*- coding: utf-8 -*-
+"""载入测试档 slot 1（第 12 天）—— 只点「第12天」那张存档卡，绝不碰第 51 天主档 save_0。
+
+全程走桥接的 in-process Unity 事件（operate_ui），不碰物理鼠标/键盘、不抢窗口焦点。
+"""
+import json
+import os
+import re
+import sys
+import time
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+sys.path.insert(0, HERE)
+from mcp_cli import q  # noqa: E402
+
+MAIN_SLOT_DAY_MARK = "第12天"
+
+
+def details(wid, ref):
+    return q("get_ui_details", {"world_id": wid, "ui_ref": ref})
+
+
+def click_ref(wid, ui_ref):
+    d = details(wid, ui_ref)
+    ref = (d.get("observation") or {}).get("actionRef")
+    if not ref:
+        return {"_error": "no actionRef", "path": d.get("path")}
+    return q("operate_ui", {"world_id": wid, "action": "click", "target_ref": ref})
+
+
+def st():
+    return q("get_game_status", {})
+
+
+def main():
+    s = st()
+    print("status:", json.dumps({k: s.get(k) for k in ("ready", "scene", "saveSlot", "day", "worldId")},
+                                ensure_ascii=False))
+    if s.get("saveSlot") == 1 and s.get("ready"):
+        print("已经在测试档 slot 1，跳过载入")
+        return
+
+    if s.get("scene") != "EmporiumMenu":
+        sys.exit("不在主菜单（scene=%s），先处理现场" % s.get("scene"))
+
+    r = q("query_ui", {"view": "overview", "max_nodes": 400})
+    wid = r.get("worldId")
+    btn = next((e for e in (r.get("entries") or [])
+                if (e.get("text") or "") == "载入游戏"), None)
+    if not btn:
+        sys.exit("找不到「载入游戏」按钮")
+    print("[1] 载入游戏 ->", json.dumps(click_ref(wid, btn["uiRef"]), ensure_ascii=False)[:120])
+    time.sleep(2.5)
+
+    print("[2] 找「%s」的存档卡" % MAIN_SLOT_DAY_MARK)
+    plate = None
+    seen = []
+    for _ in range(12):
+        r = q("query_ui", {"view": "overview", "max_nodes": 700})
+        wid = r.get("worldId") or wid
+        bodies = [e for e in (r.get("entries") or []) if (e.get("name") or "") == "Body"]
+        seen = [(e.get("text") or "")[:40] for e in bodies]
+        pick = next((e for e in bodies if MAIN_SLOT_DAY_MARK in (e.get("text") or "")), None)
+        if not pick:
+            # saves_index.es3 的 preview_1 是 11/24 写下的旧快照（第10天/95信用点），
+            # 而 save_1.es3 本体是 11/23 的第 12 天档（history_1 里两笔 dayCount=12 可证）。
+            # 所以预览文字不可信：退化为"唯一一张不是第 51 天主档的存档卡"。
+            pick = next((e for e in bodies if "第51天" not in (e.get("text") or "")), None)
+            if pick:
+                print("    preview 过期，按「非第51天主档」选中该卡")
+        if pick:
+            d = details(wid, pick["uiRef"])
+            m = re.search(r"Plate\[(\d+)\]", d.get("path") or "")
+            if m:
+                plate = "Plate[%s]" % m.group(1)
+                print("    选中 ->", plate, "|", (pick.get("text") or "")[:44])
+            break
+        time.sleep(1.5)
+    if not plate:
+        sys.exit("找不到第 12 天测试档，列表=%s" % seen)
+
+    print("[3] 找该 Plate 的 LoadLatest")
+    target = None
+    for _ in range(8):
+        r = q("query_ui", {"view": "overview", "max_nodes": 700})
+        wid = r.get("worldId") or wid
+        for e in [x for x in (r.get("entries") or []) if (x.get("name") or "") == "LoadLatest"]:
+            d = details(wid, e["uiRef"])
+            if plate in (d.get("path") or ""):
+                target = e
+                break
+        if target:
+            break
+        time.sleep(1.5)
+    if not target:
+        sys.exit("找不到该 Plate 的 LoadLatest")
+
+    print("[4] 载入 ->", json.dumps(click_ref(wid, target["uiRef"]), ensure_ascii=False)[:140])
+
+    for _ in range(60):
+        time.sleep(2)
+        s = st()
+        if s.get("ready") and s.get("saveSlot") is not None:
+            print("[5] 已载入:", json.dumps({k: s.get(k) for k in ("ready", "saveSlot", "day", "scene", "worldId")},
+                                            ensure_ascii=False))
+            assert s.get("saveSlot") == 1, "载入的不是 Slot 1，立即中止！"
+            return
+    sys.exit("载入超时")
+
+
+if __name__ == "__main__":
+    main()

@@ -1,0 +1,507 @@
+{
+ "disc_seller": {
+  "front": {
+   "count": 7,
+   "items": [
+    {
+     "id": "arc_manual",
+     "name": "下层区游戏盘鉴别手册",
+     "owned": true
+    },
+    {
+     "id": "arc_hw_manual",
+     "name": "翻新显卡与内存识别手册",
+     "owned": true
+    },
+    {
+     "id": "gd_g_starfield",
+     "name": "深空：星野（盒装正版）",
+     "owned": true
+    },
+    {
+     "id": "gd_p_starfield",
+     "name": "深空：星野（盒装正版）",
+     "owned": true
+    },
+    {
+     "id": "arc_refurb_kit",
+     "name": "电子整备套件",
+     "owned": true
+    },
+    {
+     "id": "gd_p_brokenring",
+     "name": "碎环（盒装正版）",
+     "owned": false
+    },
+    {
+     "id": "gd_p_starfield",
+     "name": "深空：星野（盒装正版）",
+     "owned": false
+    }
+   ]
+  },
+  "text": ""
+ },
+ "shot_sellers": {
+  "name": "06_inbound_sellers.png",
+  "path": "D:\\0TavernWeave\\probably-stolen\\shots\\arcade_v020\\06_inbound_sellers.png",
+  "width": 1920,
+  "height": 1080,
+  "bytes": 828054,
+  "probeWidth": 1920,
+  "probeHeight": 1080,
+  "nonBlackPermille": 1000,
+  "sprite": "maleScav8",
+  "line": null
+ },
+ "hw_seller": {
+  "front": {
+   "count": 8,
+   "items": [
+    {
+     "id": "arc_manual",
+     "name": "下层区游戏盘鉴别手册",
+     "owned": true
+    },
+    {
+     "id": "arc_hw_manual",
+     "name": "翻新显卡与内存识别手册",
+     "owned": true
+    },
+    {
+     "id": "gd_g_starfield",
+     "name": "深空：星野（盒装正版）",
+     "owned": true
+    },
+    {
+     "id": "gd_p_starfield",
+     "name": "深空：星野（盒装正版）",
+     "owned": true
+    },
+    {
+     "id": "arc_refurb_kit",
+     "name": "电子整备套件",
+     "owned": true
+    },
+    {
+     "id": "hw_gpu_mk2_refurb",
+     "name": "「棱镜」MK-II 光栅协处理器",
+     "owned": false
+    },
+    {
+     "id": "hw_ram_64x",
+     "name": "光栈内存条 64X",
+     "owned": false
+    },
+    {
+     "id": "hw_gpu_mk2",
+     "name": "「棱镜」MK-II 光栅协处理器",
+     "owned": false
+    }
+   ]
+  }
+ },
+ "shot_hw_seller": {
+  "name": "06b_hw_seller.png",
+  "path": "D:\\0TavernWeave\\probably-stolen\\shots\\arcade_v020\\06b_hw_seller.png",
+  "width": 1920,
+  "height": 1080,
+  "bytes": 830956,
+  "probeWidth": 1920,
+  "probeHeight": 1080,
+  "nonBlackPermille": 1000,
+  "sprite": "maleScav4",
+  "line": null
+ },
+ "smuggle": {
+  "tries": [
+   {
+    "id": "sec_keycard",
+    "ok": true,
+    "contraband": true,
+    "failed": 0,
+    "tags": [
+     "CONTRABAND_ITEM_TAG",
+     "CONTRABAND",
+     "CONTRABAND_LEVEL",
+     "ARC_SMUGGLEABLE_TAG",
+     "ACCESS_CARD",
+     "IS_OWNED_TAG"
+    ],
+    "avoidChance": 73,
+    "hits": 13,
+    "trials": 20,
+    "error": null
+   }
+  ],
+  "hit": {
+   "ok": true,
+   "failed": 0,
+   "item": {
+    "id": "sec_keycard",
+    "name": "一次性钥匙卡（治安）",
+    "value": 100,
+    "owned": true,
+    "parent": "inv",
+    "sprite": "sec_keycard",
+    "fromMod": false,
+    "cond": []
+   },
+   "contraband": true,
+   "tagSmuggleable": [
+    "CONTRABAND_ITEM_TAG",
+    "CONTRABAND",
+    "CONTRABAND_LEVEL",
+    "ARC_SMUGGLEABLE_TAG",
+    "ACCESS_CARD",
+    "IS_OWNED_TAG"
+   ],
+   "assetLookup": null,
+   "mayAdd": true,
+   "hiddenInBox": true,
+   "avoidChance": 73,
+   "avoidTrials": 20,
+   "avoidHits": 13,
+   "inspectReturnedTrue": false,
+   "boxChildren": [
+    {
+     "id": "gd_p_thatgame",
+     "name": "那个游戏 VI（盒装正版）",
+     "value": 182,
+     "tags": [
+      "GAME_DISC_TAG",
+      "MISC",
+      "INSPECTABLE_TAG",
+      "ARC_DISC_QUALITY",
+      "ARC_CHK_SEAL",
+      "ARC_CHK_LETTER",
+      "ARC_CHK_SERIAL",
+      "ARC_CHK_COLOR",
+      "ARC_CHK_HUB",
+      "ARC_HW_V",
+      "IS_OWNED_TAG",
+      "ARC_DISC_UPRIGHT"
+     ],
+     "cond": [
+      {
+       "cat": "CATEGORY_GAME_LICENSE",
+       "featureId": "GAME_LICENSE_TAG",
+       "display": "版权标识：仿冒",
+       "publicDisplay": "-版权标识：正品",
+       "identifier": "counterfeitStamp",
+       "modValue": -55,
+       "modValueDisplay": -55
+      },
+      {
+       "cat": "CATEGORY_GAME_DEFECT",
+       "featureId": "GAME_DEFECT_TAG_1",
+       "display": "外观：图案歪斜",
+       "publicDisplay": "-外观：完好",
+       "identifier": "gd_defect_1",
+       "modValue": 0,
+       "modValueDisplay": 0
+      },
+      {
+       "cat": "CATEGORY_DISC_WEAR",
+       "featureId": "DISC_WEAR_TAG",
+       "display": "成色：二手",
+       "publicDisplay": "-成色：二手",
+       "identifier": "discSecondhand",
+       "modValue": -30,
+       "modValueDisplay": -30
+      }
+     ]
+    },
+    {
+     "id": "gd_g_starfield",
+     "name": "深空：星野（盒装正版）",
+     "value": 420,
+     "tags": [
+      "GAME_DISC_TAG",
+      "MISC",
+      "INSPECTABLE_TAG",
+      "ARC_DISC_QUALITY",
+      "ARC_CHK_SEAL",
+      "ARC_CHK_LETTER",
+      "ARC_CHK_SERIAL",
+      "ARC_CHK_COLOR",
+      "ARC_CHK_HUB",
+      "ARC_HW_V",
+      "IS_OWNED_TAG",
+      "ARC_DISC_UPRIGHT"
+     ],
+     "cond": [
+      {
+       "cat": "CATEGORY_GAME_LICENSE",
+       "featureId": "GAME_LICENSE_TAG",
+       "display": "版权标识：正品",
+       "publicDisplay": "-版权标识：正品",
+       "identifier": "genuineStamp",
+       "modValue": 0,
+       "modValueDisplay": 0
+      },
+      {
+       "cat": "CATEGORY_DISC_WEAR",
+       "featureId": "DISC_WEAR_TAG",
+       "display": "成色：一手",
+       "publicDisplay": "-成色：一手",
+       "identifier": "discFirsthand",
+       "modValue": 0,
+       "modValueDisplay": 0
+      },
+      {
+       "cat": "CATEGORY_ARC_RELEASE",
+       "featureId": "ARC_RELEASE_TAG",
+       "display": "行情：本周新作，收货的人不少",
+       "publicDisplay": "-行情：本周新作，收货的人不少",
+       "identifier": "arc_release_hot",
+       "modValue": 75,
+       "modValueDisplay": 75
+      }
+     ]
+    },
+    {
+     "id": "gd_g_starfield",
+     "name": "深空：星野（盒装正版）",
+     "value": 294,
+     "tags": [
+      "GAME_DISC_TAG",
+      "MISC",
+      "INSPECTABLE_TAG",
+      "ARC_DISC_QUALITY",
+      "ARC_CHK_SEAL",
+      "ARC_CHK_LETTER",
+      "ARC_CHK_SERIAL",
+      "ARC_CHK_COLOR",
+      "ARC_CHK_HUB",
+      "ARC_HW_V",
+      "IS_OWNED_TAG",
+      "ARC_DISC_UPRIGHT"
+     ],
+     "cond": [
+      {
+       "cat": "CATEGORY_GAME_LICENSE",
+       "featureId": "GAME_LICENSE_TAG",
+       "display": "版权标识：正品",
+       "publicDisplay": "-版权标识：正品",
+       "identifier": "genuineStamp",
+       "modValue": 0,
+       "modValueDisplay": 0
+      },
+      {
+       "cat": "CATEGORY_DISC_WEAR",
+       "featureId": "DISC_WEAR_TAG",
+       "display": "成色：二手",
+       "publicDisplay": "-成色：二手",
+       "identifier": "discSecondhand",
+       "modValue": -30,
+       "modValueDisplay": -30
+      },
+      {
+       "cat": "CATEGORY_ARC_RELEASE",
+       "featureId": "ARC_RELEASE_TAG",
+       "display": "行情：本周新作，收货的人不少",
+       "publicDisplay": "-行情：本周新作，收货的人不少",
+       "identifier": "arc_release_hot",
+       "modValue": 75,
+       "modValueDisplay": 75
+      }
+     ]
+    },
+    {
+     "id": "gd_p_starfield",
+     "name": "深空：星野（盒装正版）",
+     "value": 240,
+     "tags": [
+      "GAME_DISC_TAG",
+      "MISC",
+      "INSPECTABLE_TAG",
+      "ARC_DISC_QUALITY",
+      "ARC_CHK_SEAL",
+      "ARC_CHK_LETTER",
+      "ARC_CHK_SERIAL",
+      "ARC_CHK_COLOR",
+      "ARC_CHK_HUB",
+      "ARC_HW_V",
+      "IS_OWNED_TAG",
+      "ARC_DISC_UPRIGHT"
+     ],
+     "cond": [
+      {
+       "cat": "CATEGORY_GAME_LICENSE",
+       "featureId": "GAME_LICENSE_TAG",
+       "display": "版权标识：仿冒",
+       "publicDisplay": "-版权标识：正品",
+       "identifier": "counterfeitStamp",
+       "modValue": -55,
+       "modValueDisplay": -55
+      },
+      {
+       "cat": "CATEGORY_GAME_DEFECT",
+       "featureId": "GAME_DEFECT_TAG_1",
+       "display": "外观：图案歪斜",
+       "publicDisplay": "-外观：完好",
+       "identifier": "gd_defect_1",
+       "modValue": 0,
+       "modValueDisplay": 0
+      },
+      {
+       "cat": "CATEGORY_DISC_WEAR",
+       "featureId": "DISC_WEAR_TAG",
+       "display": "成色：一手",
+       "publicDisplay": "-成色：一手",
+       "identifier": "discFirsthand",
+       "modValue": 0,
+       "modValueDisplay": 0
+      }
+     ]
+    },
+    {
+     "id": "gd_blank",
+     "name": "空白光盘",
+     "value": 12,
+     "tags": [
+      "GAME_DISC_TAG",
+      "MISC",
+      "INSPECTABLE_TAG",
+      "IS_OWNED_TAG",
+      "BOUGHT_PRICE_TAG",
+      "ARC_DISC_UPRIGHT"
+     ],
+     "cond": []
+    },
+    {
+     "id": "gd_blank",
+     "name": "空白光盘",
+     "value": 12,
+     "tags": [
+      "GAME_DISC_TAG",
+      "MISC",
+      "INSPECTABLE_TAG",
+      "IS_OWNED_TAG",
+      "BOUGHT_PRICE_TAG",
+      "ARC_DISC_UPRIGHT"
+     ],
+     "cond": []
+    },
+    {
+     "id": "sec_keycard",
+     "name": "一次性钥匙卡（治安）",
+     "value": 100,
+     "tags": [
+      "CONTRABAND_ITEM_TAG",
+      "CONTRABAND",
+      "CONTRABAND_LEVEL",
+      "ARC_SMUGGLEABLE_TAG",
+      "ACCESS_CARD",
+      "IS_OWNED_TAG"
+     ],
+     "cond": []
+    }
+   ],
+   "caseTag": [
+    "ARC_DISC_CASE_TAG",
+    "ARC_DISGUISE_BOX_TAG",
+    "IMPORTANT_TAG",
+    "CONTAINER_TAG",
+    "IS_OWNED_TAG"
+   ]
+  }
+ },
+ "shot_case": {
+  "name": "06c_disc_case_smuggle.png",
+  "path": "D:\\0TavernWeave\\probably-stolen\\shots\\arcade_v020\\06c_disc_case_smuggle.png",
+  "width": 1920,
+  "height": 1080,
+  "bytes": 611495,
+  "probeWidth": 1920,
+  "probeHeight": 1080,
+  "nonBlackPermille": 1000,
+  "sprite": "maleScav4",
+  "line": null
+ },
+ "release": {
+  "day0": 12,
+  "hot0": "深空：星野",
+  "tagged0": [
+   "gd_g_starfield",
+   "gd_g_starfield",
+   "gd_g_starfield"
+  ],
+  "day1": 19,
+  "hot1": "活体危机：安魂",
+  "tagged1": [],
+  "discs1": [
+   {
+    "id": "gd_p_brokenring",
+    "hot": false,
+    "value": 220
+   },
+   {
+    "id": "gd_p_thatgame",
+    "hot": false,
+    "value": 260
+   },
+   {
+    "id": "gd_blank",
+    "hot": false,
+    "value": 12
+   },
+   {
+    "id": "gd_p_blackape",
+    "hot": false,
+    "value": 190
+   },
+   {
+    "id": "gd_blank",
+    "hot": false,
+    "value": 12
+   },
+   {
+    "id": "gd_blank",
+    "hot": false,
+    "value": 12
+   },
+   {
+    "id": "gd_p_thatgame",
+    "hot": false,
+    "value": 182
+   },
+   {
+    "id": "gd_g_starfield",
+    "hot": false,
+    "value": 240
+   },
+   {
+    "id": "gd_g_starfield",
+    "hot": false,
+    "value": 168
+   },
+   {
+    "id": "gd_p_starfield",
+    "hot": false,
+    "value": 240
+   },
+   {
+    "id": "gd_blank",
+    "hot": false,
+    "value": 12
+   },
+   {
+    "id": "gd_blank",
+    "hot": false,
+    "value": 12
+   },
+   {
+    "id": "gd_g_starfield",
+    "hot": false,
+    "value": 240
+   },
+   {
+    "id": "gd_p_starfield",
+    "hot": false,
+    "value": 240
+   }
+  ]
+ }
+}

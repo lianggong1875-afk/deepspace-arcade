@@ -1,0 +1,43 @@
+#Requires -Version 5.1
+<#
+    swap-arcade-dll.ps1 - finish the DeepSpaceArcade 0.2.0 DLL deployment.
+
+    Why this exists:
+      The game was running when 0.2.0 was built, and Windows refuses to overwrite a
+      DLL that the process has memory-mapped ("user-mapped section open"). Everything
+      else (Textures\*, Books\*, manifest.xml) was already mirrored and hash-verified;
+      only DeepSpaceArcade.dll is left.
+      The new build was staged next to the deployed one as DeepSpaceArcade.dll.new.
+
+    Run this with the game CLOSED. It copies the staged file over the live DLL,
+    compares SHA256 on both sides, and prints the result. Pure ASCII on purpose.
+#>
+[CmdletBinding()]
+param(
+    [string]$Deploy = "D:\steam\steamapps\common\Probably Stolen\Mods\DeepSpaceArcade"
+)
+
+$ErrorActionPreference = 'Stop'
+function Fail($m) { Write-Host "FAIL: $m" -ForegroundColor Red; exit 1 }
+function Hash($p) { (Get-FileHash $p -Algorithm SHA256).Hash }
+
+$live = Join-Path $Deploy 'DeepSpaceArcade.dll'
+$new = Join-Path $Deploy 'DeepSpaceArcade.dll.new'
+
+$running = Get-Process -Name 'Probably Stolen' -ErrorAction SilentlyContinue
+if ($running) { Fail "the game is still running (pid $($running.Id -join ',')). Close it first." }
+
+if (-not (Test-Path $new)) { Fail "no staged build at $new" }
+
+try { Copy-Item $new $live -Force }
+catch { Fail "copy failed: $($_.Exception.Message)" }
+
+$hNew = Hash $new
+$hLive = Hash $live
+Write-Host ("staged : {0}  {1} bytes" -f $hNew, (Get-Item $new).Length)
+Write-Host ("live   : {0}  {1} bytes" -f $hLive, (Get-Item $live).Length)
+if ($hNew -ne $hLive) { Fail "hash mismatch after swap" }
+
+Remove-Item $new -Force
+Write-Host "DEPLOYED OK  DeepSpaceArcade.dll 0.2.0 is now in place"
+exit 0

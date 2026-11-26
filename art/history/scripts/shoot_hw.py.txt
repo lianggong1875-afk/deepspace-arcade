@@ -1,0 +1,138 @@
+# -*- coding: utf-8 -*-
+"""真机截图取证：三张硬件检视 + 五页《翻新显卡与内存识别手册》。
+
+检视图会重摇实例直到"痕迹落在镜片能看清的格上"（每张图都标明检视到的位）。
+手册图用 chrome 里的翻页按钮逐页翻拍。
+"""
+import json
+import os
+import subprocess
+import sys
+import time
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+sys.path.insert(0, HERE)
+from arcade_test import probe                      # noqa: E402
+from mcp_cli import mcp_tool, payload              # noqa: E402
+
+SHOTS = r'D:\0TavernWeave\probably-stolen\shots'
+SHOT_PS1 = r'D:\0TavernWeave\tools\ps-modbridge\screenshot.ps1'
+PS = r'C:\Windows\System32\WindowsPowerShell\v1.0\powershell.exe'
+
+SLOT_NAMES = {
+    'hw_ram_128x': ['固定螺丝', '散热鳍片', '导光条', '金手指', '顶部缺口'],
+    'hw_ram_32x': ['金手指', '颗粒封装', '板上贴片', '防呆缺口', '焊点助焊剂'],
+    'hw_console': ['框架螺丝', '底部触点', '风扇轮毂', '机身铭牌', '双排连接器'],
+}
+# 这些位落在镜片中心附近，拍出来最直观
+LENS_OK = {
+    'hw_ram_128x': {2, 4},
+    'hw_ram_32x': {1, 2},
+    'hw_console': {4, 2},
+}
+
+
+def shot(name):
+    out = os.path.join(SHOTS, name)
+    p = subprocess.run([PS, '-NoProfile', '-ExecutionPolicy', 'Bypass',
+                        '-File', SHOT_PS1, '-Out', out],
+                       capture_output=True, text=True)
+    ok = os.path.exists(out)
+    print('   shot %-34s %s bytes=%s' % (name, 'OK' if ok else 'FAIL',
+                                         os.path.getsize(out) if ok else -1))
+    if not ok:
+        print(p.stdout[-400:], p.stderr[-400:])
+    return ok
+
+
+def find_button(name_part):
+    r = payload(mcp_tool('query_ui', {'view': 'overview', 'max_nodes': 1500,
+                                      'name_contains': name_part}, timeout=180))
+    wid = r.get('worldId')
+    for e in (r.get('entries') or []):
+        if name_part in (e.get('name') or ''):
+            d = payload(mcp_tool('get_ui_details', {'world_id': wid, 'ui_ref': e['uiRef']},
+                                 timeout=120))
+            ref = (d.get('observation') or {}).get('actionRef')
+            if ref:
+                return wid, ref
+    return None, None
+
+
+def click_button(name_part):
+    wid, ref = find_button(name_part)
+    if not ref:
+        print('   ! 找不到按钮', name_part)
+        return False
+    payload(mcp_tool('operate_ui', {'world_id': wid, 'action': 'click', 'target_ref': ref},
+                     timeout=120))
+    return True
+
+
+def inspect_shots(only=None):
+    plan = [('hw_ram_128x_refurb', 'final_ram_128x_inspect'),
+            ('hw_ram_32x_refurb', 'final_ram_32x_inspect'),
+            ('hw_console_refurb', 'final_console_inspect')]
+    for item, out in plan:
+        if only and only not in item:
+            continue
+        model = item[:-len('_refurb')]
+        want = LENS_OK[model]
+        picked = None
+        for attempt in range(14):
+            ins = probe('arcinspect ' + item)
+            checks = ins.get('checks') or []
+            bad = [i for i, v in enumerate(checks) if v == 1]
+            if bad and (set(bad) & want):
+                picked = bad
+                break
+        if picked is None:
+            print('   ! %s 十四次都没摇到中心位的痕迹，直接拍最后一次' % item)
+        names = SLOT_NAMES[model]
+        print('   %s 痕迹位=%s -> %s' % (item, [names[i] for i in picked or []], out))
+        time.sleep(0.6)
+        shot(out + '.png')
+
+
+def manual_shots():
+    print('   open arcbook hw_manual')
+    r = probe('arcbook hw_manual')
+    print('   ', json.dumps(r, ensure_ascii=False)[:160])
+    time.sleep(0.8)
+    shot('final_hw_man_p1.png')
+    for page in range(2, 6):
+        if not click_button('button_flip_right'):
+            break
+        time.sleep(0.9)
+        shot('final_hw_man_p%d.png' % page)
+
+
+def close_overlays():
+    """关掉任何还开着的 Paper 书 / 对话框，保证截图干净。"""
+    probe('closeall')
+    time.sleep(0.3)
+    for _ in range(3):
+        wid, ref = find_button('button_close')
+        if not ref:
+            return
+        payload(mcp_tool('operate_ui', {'world_id': wid, 'action': 'click',
+                                        'target_ref': ref}, timeout=120))
+        time.sleep(0.6)
+
+
+if __name__ == '__main__':
+    what = sys.argv[1] if len(sys.argv) > 1 else 'all'
+    os.makedirs(SHOTS, exist_ok=True)
+    # 顺序要紧：手册先拍（书在最上层，关书按钮点得到），再拍检视。
+    if what in ('all', 'manual'):
+        print('[manual]')
+        close_overlays()
+        manual_shots()
+        close_overlays()
+    if what in ('all', 'inspect'):
+        print('[inspect]')
+        inspect_shots()
+    elif what not in ('manual',):
+        print('[inspect]')
+        inspect_shots(what)
+    print('done')

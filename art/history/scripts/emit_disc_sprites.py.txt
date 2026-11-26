@@ -1,0 +1,106 @@
+# -*- coding: utf-8 -*-
+"""把游戏盘贴图产出到 mod 的 Textures/Items。
+
+正版：直接用 final_<key>.png（封面压缩盘面）
+盗版：盘面 + 米色纸套边 + 右上红叉（一眼看出是翻印）
+"""
+import math
+import os
+import shutil
+from PIL import Image
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+SRC = os.path.join(HERE, "disc_art")
+DST = r"D:\0TavernWeave\probably-stolen\mods\freya\Textures\Items"
+os.makedirs(DST, exist_ok=True)
+
+KEYS = ["thatgame", "brokenring", "blackape", "biohazard",
+        "wasteland", "blockcraft", "neon2077", "starfield"]
+
+C_OUT = (0x29, 0x22, 0x34, 255)
+C_PAPER = (0xC2, 0xB4, 0x9A, 255)
+C_PAPER_D = (0x9A, 0x8C, 0x74, 255)
+C_RED = (0xC0, 0x4A, 0x4A, 255)
+
+
+def make_pirate(im):
+    """盘面 -> 纸套翻印版。"""
+    w, h = im.size
+    out = Image.new("RGBA", (w, h), (0, 0, 0, 0))
+    px = out.load()
+
+    # 纸套方底（比盘略大）
+    for y in range(1, h - 1):
+        for x in range(1, w - 1):
+            px[x, y] = C_PAPER
+    for x in range(1, w - 1, 3):
+        px[x, 1] = C_PAPER_D
+        px[x, h - 2] = C_PAPER_D
+    for y in range(1, h - 1, 3):
+        px[1, y] = C_PAPER_D
+        px[w - 2, y] = C_PAPER_D
+
+    # 盘面贴回中间（缩 1px 留出纸边）
+    src = im.load()
+    cx = cy = w / 2.0
+    for y in range(h):
+        for x in range(w):
+            r, g, b, a = src[x, y]
+            if a > 128:
+                px[x, y] = (r, g, b, 255)
+
+    # 右上红叉
+    step = max(1, w // 8)
+    for i in range(step * 2):
+        xx = w - 3 - step * 2 + i
+        yy = 2 + i
+        if 0 <= xx < w and 0 <= yy < h:
+            px[xx, yy] = C_RED
+        xx2 = w - 3 - i
+        if 0 <= xx2 < w and 0 <= yy < h:
+            px[xx2, yy] = C_RED
+
+    # 纸套外描边
+    for x in range(w):
+        px[x, 0] = C_OUT
+        px[x, h - 1] = C_OUT
+    for y in range(h):
+        px[0, y] = C_OUT
+        px[w - 1, y] = C_OUT
+
+    return out
+
+
+def main():
+    n = 0
+    for k in KEYS:
+        p = os.path.join(SRC, "final_%s.png" % k)
+        if not os.path.exists(p):
+            print("缺盘面:", k); continue
+        im = Image.open(p).convert("RGBA")
+
+        # 正版
+        dst = os.path.join(DST, "gd_face_%s.png" % k)
+        im.save(dst)
+        n += 1
+
+        # 盗版
+        pirate = make_pirate(im)
+        dst2 = os.path.join(DST, "gd_pirate_%s.png" % k)
+        pirate.save(dst2)
+        n += 1
+
+    # 空白盘
+    blank = os.path.join(SRC, "disc_blank.png")
+    if os.path.exists(blank):
+        shutil.copyfile(blank, os.path.join(DST, "gd_blank.png"))
+        n += 1
+
+    print("写出 %d 张到 Textures/Items" % n)
+    for f in sorted(os.listdir(DST)):
+        if f.startswith("gd_"):
+            print("   ", f)
+
+
+if __name__ == "__main__":
+    main()

@@ -1,0 +1,278 @@
+# -*- coding: utf-8 -*-
+"""深空电玩 —— 硬件像素图 v2（显卡 48x32 / 内存 48x16）
+
+v1 的问题：金手指画成亮金栅栏、扇叶像旋翼、散热齿与主体脱节。
+v2 按真实结构重排：
+  显卡 = 挡板 | 散热罩（弧形扇叶） | 供电口 | 暗金插脚带
+  内存 = 锯齿鳍片 | 马甲/颗粒 | 灯条 | 暗金插脚带
+"""
+import math
+import os
+from PIL import Image, ImageDraw, ImageFont
+
+OUT = r'D:\0TavernWeave\probably-stolen\mods\arcade\Textures\Items'
+
+OUTLINE = (41, 34, 52, 255)
+SHELL_HI = (152, 164, 152, 255)
+SHELL = (136, 148, 138, 255)
+SHELL_LO = (95, 104, 104, 255)
+PANEL_HI = (86, 90, 98, 255)
+PANEL = (68, 70, 76, 255)
+PANEL_LO = (46, 48, 54, 255)
+GLASS = (49, 102, 105, 255)
+GLOW = (68, 147, 132, 255)
+GLOW_HI = (110, 200, 180, 255)
+GOLD_HI = (222, 190, 118, 255)
+GOLD = (176, 140, 66, 255)
+GOLD_LO = (118, 90, 38, 255)
+CLEAR = (0, 0, 0, 0)
+
+
+class Px(object):
+    def __init__(self, w, h):
+        self.w, self.h = w, h
+        self.p = [[CLEAR for _ in range(w)] for _ in range(h)]
+
+    def set(self, x, y, c):
+        if 0 <= x < self.w and 0 <= y < self.h:
+            self.p[y][x] = c
+
+    def get(self, x, y):
+        if 0 <= x < self.w and 0 <= y < self.h:
+            return self.p[y][x]
+        return CLEAR
+
+    def rect(self, x0, y0, x1, y1, c):
+        for y in range(y0, y1 + 1):
+            for x in range(x0, x1 + 1):
+                self.set(x, y, c)
+
+    def frame(self, x0, y0, x1, y1, c):
+        for x in range(x0, x1 + 1):
+            self.set(x, y0, c)
+            self.set(x, y1, c)
+        for y in range(y0, y1 + 1):
+            self.set(x0, y, c)
+            self.set(x1, y, c)
+
+    def hl(self, x0, x1, y, c):
+        for x in range(x0, x1 + 1):
+            self.set(x, y, c)
+
+    def vl(self, x, y0, y1, c):
+        for y in range(y0, y1 + 1):
+            self.set(x, y, c)
+
+    def disc(self, cx, cy, r, c):
+        for y in range(int(cy - r - 1), int(cy + r + 2)):
+            for x in range(int(cx - r - 1), int(cx + r + 2)):
+                if (x - cx) ** 2 + (y - cy) ** 2 <= r * r + r * 0.35:
+                    self.set(x, y, c)
+
+    def ring(self, cx, cy, r, c, width=1.0):
+        for y in range(int(cy - r - 2), int(cy + r + 3)):
+            for x in range(int(cx - r - 2), int(cx + r + 3)):
+                d = math.hypot(x - cx, y - cy)
+                if r - width * 0.5 <= d <= r + width * 0.5:
+                    self.set(x, y, c)
+
+    def img(self):
+        im = Image.new('RGBA', (self.w, self.h), CLEAR)
+        px = im.load()
+        for y in range(self.h):
+            for x in range(self.w):
+                px[x, y] = self.p[y][x]
+        return im
+
+
+def fan(p, cx, cy, r, blades=5):
+    """风扇：深色罩内 + 弯曲扇叶 + 轴心"""
+    p.disc(cx, cy, r, PANEL_LO)
+    p.ring(cx, cy, r, OUTLINE, 1.2)
+    p.ring(cx, cy, r - 0.6, SHELL_LO, 1.0)
+    # 呼吸灯底：叶片间隙透出的青色微光
+    p.disc(cx, cy, r - 1.2, GLASS)
+    # 弯曲扇叶
+    for y in range(int(cy - r), int(cy + r) + 1):
+        for x in range(int(cx - r), int(cx + r) + 1):
+            d = math.hypot(x - cx, y - cy)
+            if not (r * 0.30 <= d <= r * 0.94):
+                continue
+            ang = (math.atan2(y - cy, x - cx) + math.pi) / (2 * math.pi)
+            twist = 0.22 * (d / r)
+            t = ((ang + twist) * blades) % 1.0
+            if t < 0.52:
+                p.set(x, y, GLOW if t < 0.40 else GLOW_HI)
+    # 轴心
+    p.disc(cx, cy, max(1.2, r * 0.30), SHELL)
+    p.ring(cx, cy, max(1.2, r * 0.30), OUTLINE, 0.8)
+    p.set(int(cx) - 1, int(cy) - 1, SHELL_HI)
+    p.set(int(cx), int(cy) - 1, SHELL_HI)
+
+
+def fingers(p, x0, x1, y0, y1, notch=None):
+    """插脚带：暗金底 + 1px 亮线 + 防呆缺口"""
+    p.rect(x0, y0, x1, y1, GOLD_LO)
+    mid = (y0 + y1) // 2
+    for x in range(x0, x1 + 1):
+        if (x - x0) % 2 == 0:
+            p.set(x, mid, GOLD)
+            p.set(x, mid + 1 if mid + 1 <= y1 else mid, GOLD_HI)
+    p.hl(x0, x1, y0, OUTLINE)
+    p.hl(x0, x1, y1, OUTLINE)
+    if notch:
+        nx0, nx1 = notch
+        p.rect(nx0, y0, nx1, y1, CLEAR)
+
+
+def gpu(fans_n, gen):
+    """显卡 48x32 = 3x2 格"""
+    p = Px(48, 32)
+    DX0, DX1 = 0, 2          # 挡板
+    CX0, CX1 = 3, 46         # 卡体
+    TY = 3                   # 散热罩顶
+    BY = 24                  # 卡体底
+
+    # ---------- 卡体 ----------
+    p.rect(CX0, TY, CX1, BY, PANEL)
+    p.frame(CX0, TY, CX1, BY, OUTLINE)
+    # 顶盖厚度（散热器顶面）
+    p.hl(CX0 + 1, CX1 - 1, TY + 1, SHELL_LO)
+    p.hl(CX0 + 1, CX1 - 1, TY + 2, SHELL)
+    # 底部 PCB 边缘
+    p.hl(CX0 + 1, CX1 - 1, BY - 1, PANEL_LO)
+
+    # ---------- I/O 挡板 ----------
+    p.rect(DX0, TY, DX1, BY + 4, SHELL_LO)
+    p.frame(DX0, TY, DX1, BY + 4, OUTLINE)
+    p.vl(DX0 + 1, TY + 1, BY + 3, SHELL)
+
+    # ---------- 风扇 ----------
+    cy = 14
+    if fans_n == 1:
+        fan(p, 24, cy, 10)
+        # 尾部：散热鳍片
+        for i, y in enumerate(range(7, 23, 2)):
+            p.hl(37, 44, y, SHELL_LO if i % 2 else PANEL_HI)
+        p.vl(36, 6, 23, OUTLINE)
+    elif fans_n == 2:
+        fan(p, 14, cy, 8)
+        fan(p, 31, cy, 8)
+        p.vl(22, 6, 23, OUTLINE)
+        p.vl(23, 6, 23, SHELL_LO)
+    else:
+        fan(p, 10, cy, 5)
+        fan(p, 22, cy, 5)
+        fan(p, 34, cy, 5)
+        for x in (16, 28):
+            p.vl(x, 8, 21, OUTLINE)
+        # 尾部供电口
+        p.rect(40, 10, 44, 17, PANEL_LO)
+        p.frame(40, 10, 44, 17, OUTLINE)
+        p.rect(41, 12, 43, 15, SHELL_LO)
+
+    # ---------- 顶部供电接口 ----------
+    if fans_n >= 2:
+        p.rect(35 if fans_n == 2 else 39, TY + 1, 42 if fans_n == 2 else 44, TY + 3, PANEL_LO)
+        p.frame(35 if fans_n == 2 else 39, TY + 1, 42 if fans_n == 2 else 44, TY + 3, OUTLINE)
+
+    # ---------- 代数灯饰 ----------
+    for i in range(gen):
+        p.set(44 - i * 2, TY + 1, GLOW_HI if gen == 3 else GLOW)
+    if gen == 3:
+        p.hl(CX0 + 1, CX1 - 1, TY + 3, GLOW)
+        p.hl(CX0 + 1, CX1 - 1, TY + 4, GLASS)
+
+    # ---------- 插脚 ----------
+    fingers(p, 6, 42, 26, 28, notch=(20, 21))
+    return p.img()
+
+
+def ram(gen):
+    """内存条 48x16 = 3x1 格"""
+    p = Px(48, 16)
+    # 锯齿鳍片顶
+    top = 2
+    for x in range(4, 44):
+        h = 2 if (x % 2 == 0) else 1
+        for y in range(top - h, top):
+            p.set(x, y, SHELL_LO if h == 2 else SHELL)
+    p.hl(4, 43, top - 1, OUTLINE)
+
+    body_b = 11
+    if gen == 1:
+        # 32X：裸露 PCB + 四颗颗粒
+        p.rect(4, top, 43, body_b, (52, 66, 58, 255))
+        p.frame(4, top, 43, body_b, OUTLINE)
+        for i in range(4):
+            x = 6 + i * 9
+            p.rect(x, 4, x + 6, 7, PANEL_LO)
+            p.frame(x, 4, x + 6, 7, OUTLINE)
+            p.set(x + 1, 5, PANEL_HI)
+        p.hl(5, 42, 9, PANEL_LO)
+    else:
+        # 马甲
+        p.rect(4, top, 43, body_b, PANEL_HI if gen == 2 else SHELL_LO)
+        p.frame(4, top, 43, body_b, OUTLINE)
+        p.hl(5, 42, top + 1, SHELL_HI)
+        p.hl(5, 42, top + 2, SHELL)
+        if gen == 2:
+            p.rect(6, 6, 41, 8, GLASS)
+            p.hl(6, 41, 7, GLOW)
+            p.hl(6, 41, 8, GLOW_HI)
+        else:
+            p.rect(6, 5, 41, 9, GLASS)
+            p.hl(6, 41, 6, GLOW_HI)
+            p.hl(6, 41, 7, GLOW)
+            p.hl(6, 41, 8, GLOW_HI)
+            p.hl(5, 42, 9, GOLD_LO)
+        # 马甲侧翼刻线
+        for x in (8, 20, 32):
+            p.vl(x, top + 1, body_b - 1, PANEL)
+
+    # 插脚
+    p.hl(4, 43, 12, OUTLINE)
+    fingers(p, 5, 42, 13, 14, notch=(21, 22))
+
+    # 两端卡扣
+    p.rect(0, 4, 2, 11, SHELL)
+    p.frame(0, 4, 2, 11, OUTLINE)
+    p.rect(45, 4, 47, 11, SHELL)
+    p.frame(45, 4, 47, 11, OUTLINE)
+    return p.img()
+
+
+FILES = {
+    'hw_gpu_mk1': gpu(1, 1),
+    'hw_gpu_mk2': gpu(2, 2),
+    'hw_gpu_mk3': gpu(3, 3),
+    'hw_ram_32x': ram(1),
+    'hw_ram_64x': ram(2),
+    'hw_ram_128x': ram(3),
+}
+
+for name, im in FILES.items():
+    im.save(os.path.join(OUT, name + '.png'))
+    print('%-14s %dx%d  %d 格' % (name, im.width, im.height,
+                                  (im.width // 16) * (im.height // 16)))
+
+Z = 10
+cellw, cellh = 48 * Z + 24, 32 * Z + 40
+sheet = Image.new('RGBA', (cellw * 3, cellh * 2), (30, 28, 38, 255))
+dr = ImageDraw.Draw(sheet)
+f = ImageFont.truetype('C:\\Windows\\Fonts\\msyhbd.ttc', 20)
+labels = [
+    ('hw_gpu_mk1', 'MK-I 单风扇'), ('hw_gpu_mk2', 'MK-II 双风扇'), ('hw_gpu_mk3', 'MK-III 三风扇'),
+    ('hw_ram_32x', '32X 裸板'), ('hw_ram_64x', '64X 马甲+灯'), ('hw_ram_128x', '128X 企业级'),
+]
+for i, (name, lbl) in enumerate(labels):
+    im = FILES[name]
+    big = im.resize((im.width * Z, im.height * Z), Image.NEAREST)
+    x = (i % 3) * cellw + 12
+    y = (i // 3) * cellh + 10
+    bg = Image.new('RGBA', (48 * Z, 32 * Z), (78, 74, 94, 255))
+    bg.alpha_composite(big, (0, (32 * Z - big.height) // 2))
+    sheet.alpha_composite(bg, (x, y))
+    dr.text((x + 4, y + 32 * Z + 8), lbl, font=f, fill=(238, 235, 246, 255))
+sheet.save(r'D:\0TavernWeave\probably-stolen\shots\hw-rework-v2.png')
+print('preview -> shots/hw-rework-v2.png')

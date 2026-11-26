@@ -1,0 +1,110 @@
+# -*- coding: utf-8 -*-
+"""场景 1：银狼首次登门引导 + 开荒礼包上桌（01_sw_intro_counter.png）
+
+断言：
+  · 立绘 sw_portrait 在柜台窗口内、头顶不出框（framing.headroom > 0，insideVertical）
+  · 引导对话 dismissable == false
+  · 推进到第 7 句后桌上出现：2 本手册 + 正版盘 + 同类盗版盘 + 电子整备套件（≥5 件新增）
+  · 走完引导后 sw_intro_done == true，电话簿出现 7699「银狼」
+"""
+import json
+import os
+import sys
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+sys.path.insert(0, HERE)
+import live                                   # noqa: E402
+from live import probe, shot, step            # noqa: E402
+
+RESULT = {}
+
+
+def main():
+    # 测试脚手架：接管 DirectoryMaster.Item（桥接热重载把引擎目录表弄坏时的兜底）
+    probe("patchitem")
+    probe("hold 1")
+    probe("closeall")
+    if (probe("status") or {}).get("current"):
+        probe("dismiss")
+        live.wait(2.6)
+    probe("closeall")
+    probe("purgejunk")
+
+    # 重放首次引导：清掉剧情标记（只动内存里的测试档状态，不落盘）
+    print("[0] 重置银狼剧情标记:", json.dumps(probe("arcreset"), ensure_ascii=False)[:200])
+    before = (probe("front") or {}).get("count") or 0
+    print("[0] 引导前柜台物品数 =", before)
+
+    print("[1] 触发 arc_silverwolf_intro 上门")
+    r = probe("sw intro")
+    if not r.get("ok"):
+        sys.exit("触发失败: " + json.dumps(r, ensure_ascii=False)[:300])
+    print("    ->", json.dumps({k: r.get(k) for k in ("current", "sprite", "dismissable", "storeState", "shutterClosed")},
+                               ensure_ascii=False))
+    live.wait(0.8)
+
+    f = r.get("framing") or {}
+    RESULT["arrive"] = {"sprite": r.get("sprite"), "dismissable": r.get("dismissable"), "framing": f}
+    step("立绘是 sw_portrait", r.get("sprite") == "sw_portrait", r.get("sprite"))
+    step("立绘头顶不出框（headroom>0）", (f.get("headroom") or -9) > 0, f.get("headroom"))
+    step("立绘完整落在可视范围内", bool(f.get("insideVertical")) and bool(f.get("insideHorizontal")),
+         {"v": f.get("insideVertical"), "h": f.get("insideHorizontal")})
+    step("立绘高度 = 1.54 世界单位（与美化包一致）", abs((f.get("spriteWorldH") or 0) - 1.54) < 0.01, f.get("spriteWorldH"))
+    step("引导不可轰走（dismissable=false）", r.get("dismissable") is False, r.get("dismissable"))
+
+    # 逐句推进，直到开荒礼包上桌
+    kit_shot = None
+    lines = []
+    for i in range(26):
+        d = probe("dlg")
+        if not d.get("active"):
+            break
+        lines.append({"title": d.get("title"), "text": d.get("text"),
+                      "isChoice": d.get("isChoice"), "sprite": d.get("sprite")})
+        front = probe("front") or {}
+        count = front.get("count") or 0
+        if kit_shot is None and count >= before + 5:
+            print("[2] 开荒礼包已上桌（%d 件，新增 %d），抓拍 1920x1080 全屏" % (count, count - before))
+            probe("skip")
+            live.wait(0.7)
+            kit_shot = shot("01_sw_intro_counter", frames=6)
+            d2 = probe("dlg")
+            st = probe("swstate")
+            RESULT["kit"] = {"front": front, "dismissable_at_kit": d2.get("dismissable"),
+                             "swstate": st, "shot": kit_shot, "text": d2.get("text")}
+            step("礼包上桌时仍不可轰走", d2.get("dismissable") is False, d2.get("dismissable"))
+            ids = [x.get("id") for x in (front.get("items") or [])]
+            named = [x for x in (front.get("items") or []) if x.get("name")]
+            step("含两本手册", sum(1 for x in ids if "manual" in (x or "")) >= 2, ids)
+            step("含正版盘", any((x or "").startswith("gd_g_") for x in ids), ids)
+            step("含盗版盘", any((x or "").startswith("gd_p_") for x in ids), ids)
+            step("含电子整备套件", "arc_refurb_kit" in ids, ids)
+            step("礼包物品都真的造出来了（有名字）", len(named) >= before + 5,
+                 {"named": len(named), "total": len(front.get("items") or [])})
+        if d.get("isChoice"):
+            print("    选择:", (probe("pick 0") or {}).get("dialog", {}).get("text"))
+            live.wait(0.4)
+            continue
+        probe("step 1")
+        live.wait(0.35)
+
+    probe("flush")
+    final = probe("swstate")
+    RESULT["lines"] = lines
+    RESULT["final"] = final
+    print("[3] 引导走完：introDone=%s phone7699=%s" %
+          (final.get("introDone"), json.dumps(final.get("phone7699"), ensure_ascii=False)))
+    step("sw_intro_done == true", final.get("introDone") is True, final.get("raw"))
+    ph = final.get("phone7699") or {}
+    step("电话簿出现 7699 且显示「银狼」",
+         ph.get("number") == 7699 and ph.get("name") == "银狼" and ph.get("shownInBook") is True, ph)
+    step("拿到了 01 截图", kit_shot is not None, kit_shot)
+
+    probe("safe")
+    with open(os.path.join(HERE, "result_s1.json"), "w", encoding="utf-8") as fh:
+        json.dump(RESULT, fh, ensure_ascii=False, indent=1)
+    print("done")
+
+
+if __name__ == "__main__":
+    main()

@@ -1,0 +1,187 @@
+# -*- coding: utf-8 -*-
+"""第 1 步：从主菜单载入 **测试槽位 save_1（第 12 天）**，开测试会话，
+热重载 0.2.0（唯一程序集名 DeepSpaceArcade_v020_r1），再加载截图探针 ArcadeProbe1.dll。
+
+铁律：
+  · 只按「第12天」这条文本定位槽位，**绝不按 Plate 下标盲点**（下标 0 是玩家主档 save_0）。
+  · 载入后立刻断言 saveSlot == 1，否则中止。
+"""
+import json
+import os
+import re
+import sys
+import time
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+sys.path.insert(0, HERE)
+from mcp_cli import mcp_tool, payload, q   # noqa: E402
+
+PROBE = "ArcadeProbe1.dll"
+MOD_DLL = "DeepSpaceArcade_v020_r1.dll"
+STATE = os.path.join(HERE, "session.json")
+
+
+def details(wid, ref):
+    return q("get_ui_details", {"world_id": wid, "ui_ref": ref})
+
+
+def click_ref(wid, ui_ref):
+    d = details(wid, ui_ref)
+    ref = (d.get("observation") or {}).get("actionRef")
+    if not ref:
+        return {"_error": "no actionRef"}
+    return q("operate_ui", {"world_id": wid, "action": "click", "target_ref": ref})
+
+
+def ui_entries(max_nodes=1500):
+    r = q("query_ui", {"view": "overview", "max_nodes": max_nodes})
+    return r.get("worldId"), (r.get("entries") or [])
+
+
+def find_clickable(name_part, text_part=None):
+    """按 name / text 找唯一可点节点，返回 (wid, uiRef)。"""
+    wid, entries = ui_entries()
+    for e in entries:
+        if name_part and name_part not in (e.get("name") or ""):
+            continue
+        if text_part and text_part not in (e.get("text") or ""):
+            continue
+        return wid, e
+    return wid, None
+
+
+def status():
+    return q("get_game_status", {})
+
+
+def main():
+    st = status()
+    print("[0] 当前:", json.dumps({k: st.get(k) for k in
+                                   ("ready", "scene", "saveSlot", "day", "worldId", "module")},
+                                  ensure_ascii=False))
+
+    if not (st.get("ready") and st.get("saveSlot") == 1):
+        # ---- 从主菜单进「载入游戏」 ----
+        wid, e = find_clickable(None, "载入游戏")
+        if e is None:
+            wid, e = find_clickable("LoadGame")
+        if e is None:
+            sys.exit("找不到「载入游戏」按钮，场景=%s" % st.get("scene"))
+        print("[1] 点击「载入游戏」:", json.dumps(click_ref(wid, e["uiRef"]), ensure_ascii=False)[:160])
+        time.sleep(1.6)
+
+        # ---- 定位槽位：先认死「第51天」那条是玩家主档，然后**只点另一条** ----
+        # （不按 Plate 下标盲点：列表顺序会随保存时间变化）
+        plates = {}
+        for _ in range(8):
+            wid, entries = ui_entries()
+            plates = {}
+            for ent in entries:
+                if ent.get("name") != "Body":
+                    continue
+                txt = ent.get("text") or ""
+                if "天" not in txt:
+                    continue
+                d = details(wid, ent["uiRef"])
+                m = re.search(r"Plate\[(\d+)\]", d.get("path") or "")
+                if m:
+                    plates["Plate[%s]" % m.group(1)] = txt
+            if len(plates) >= 2:
+                break
+            time.sleep(1.0)
+
+        print("[2] 载入界面的槽位:", json.dumps(plates, ensure_ascii=False))
+        if not plates:
+            sys.exit("载入界面里读不到任何槽位文本")
+        forbidden = [k for k, v in plates.items() if "第51天" in v or "3416" in v]
+        if len(forbidden) >= len(plates):
+            sys.exit("所有槽位都像主档，拒绝点击")
+        candidates = [k for k in plates if k not in forbidden]
+        # 优先「第10天」（测试档当前天数）；找不到就取剩下的第一个
+        plate = next((k for k in candidates if "第10天" in plates[k]), candidates[0])
+        print("[3] 目标槽位 =", plate, "|", plates[plate][:56], "| 主档(禁点) =", forbidden)
+        target = None
+        target_text = plates[plate]
+        for _ in range(6):
+            wid, entries = ui_entries()
+            for ent in entries:
+                if ent.get("name") == "LoadLatest":
+                    d = details(wid, ent["uiRef"])
+                    if plate in (d.get("path") or ""):
+                        target = ent
+                        print("[4] LoadLatest path =", d.get("path"))
+                        break
+            if target:
+                break
+            # 该 Plate 还没展开：点它的 Body 展开
+            for ent in entries:
+                if ent.get("name") == "Body" and (ent.get("text") or "") == target_text:
+                    click_ref(wid, ent["uiRef"])
+                    break
+            time.sleep(1.5)
+
+        if not target:
+            sys.exit("找不到目标 Plate 的 LoadLatest：%s" % plate)
+        print("[5] 载入:", json.dumps(click_ref(wid, target["uiRef"]), ensure_ascii=False)[:160])
+
+        st = None
+        for _ in range(60):
+            time.sleep(2)
+            s = status()
+            if s.get("ready") and s.get("saveSlot") is not None:
+                st = s
+                break
+        if not st:
+            sys.exit("载入超时")
+        print("[5] 已载入:", json.dumps({k: st.get(k) for k in
+                                        ("ready", "saveSlot", "day", "worldId", "scene")},
+                                       ensure_ascii=False))
+    else:
+        print("[1] 已在测试档里，跳过载入")
+
+    if st.get("saveSlot") != 1:
+        sys.exit("!! 载入的不是 Slot 1（saveSlot=%s），立即中止，绝不动主档" % st.get("saveSlot"))
+
+    WID = st["worldId"]
+
+    # ---- 清掉可能残留的旧会话（上一轮测试 / 上个 agent 留下的），否则 open_test_session 会被拒 ----
+    old = st.get("sessionId")
+    if old:
+        r = q("close_test_session", {"session_id": old})
+        print("[5b] 关闭残留会话:", old, "->", json.dumps(
+            {k: r.get(k) for k in ("cleanupStatus", "sessionReleased", "worldChanged")},
+            ensure_ascii=False))
+        WID = q("get_game_status", {}).get("worldId") or WID
+
+    sess = q("open_test_session", {})
+    SID = sess.get("sessionId")
+    print("[6] session =", SID, "baseline =", json.dumps(sess.get("baseline"), ensure_ascii=False)[:400])
+    if not SID:
+        sys.exit("open_test_session 失败: " + json.dumps(sess, ensure_ascii=False)[:400])
+
+    # ---- 热重载 0.2.0 ----
+    rl = q("reload_mod", {"mod_id": "deepspace_arcade", "filename": MOD_DLL,
+                          "session_id": SID, "world_id": WID}, timeout=420)
+    print("[7] reload_mod ->", json.dumps(rl, ensure_ascii=False)[:900])
+    WID = rl.get("worldId") or WID
+
+    # ---- 加载探针 ----
+    lp = q("load_probe_module", {"session_id": SID, "world_id": WID, "filename": PROBE}, timeout=420)
+    print("[8] load_probe_module ->", json.dumps(lp, ensure_ascii=False)[:600])
+    WID = lp.get("worldId") or WID
+
+    def probe(cmd, timeout=180):
+        return payload(mcp_tool("call_probe",
+                                {"session_id": SID, "world_id": WID, "command": cmd},
+                                timeout=timeout))
+
+    print("[9] probe status ->", json.dumps(probe("status"), ensure_ascii=False)[:1200])
+    print("[10] probe modinfo ->", json.dumps(probe("modinfo"), ensure_ascii=False)[:900])
+
+    with open(STATE, "w", encoding="utf-8") as f:
+        json.dump({"SID": SID, "WID": WID}, f, ensure_ascii=False)
+    print("OK ->", STATE)
+
+
+if __name__ == "__main__":
+    main()

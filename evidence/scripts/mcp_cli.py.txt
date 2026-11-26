@@ -1,0 +1,97 @@
+# -*- coding: utf-8 -*-
+"""MCP CLI wrapper: node mcp.mjs tool <name> @args.json --compact --save out.json
+
+深空电玩 v0.2.0 真机验证用（与 freya _debug_archive/mcp_cli.py 同源，独立目录避免互相污染）。
+"""
+import json
+import os
+import subprocess
+import time
+
+NODE = r"C:\Program Files\nodejs\node.exe"
+MCP = r"D:\0TavernWeave\tools\ps-modbridge\mcp.mjs"
+HERE = os.path.dirname(os.path.abspath(__file__))
+TMP = os.path.join(HERE, "_tmp")
+os.makedirs(TMP, exist_ok=True)
+
+
+def mcp_tool(name, args, timeout=300, raw=False):
+    stamp = "%d_%d" % (os.getpid(), int(time.time() * 1000) % 1000000)
+    af = os.path.join(TMP, "args_%s.json" % stamp)
+    sf = os.path.join(TMP, "out_%s.json" % stamp)
+    with open(af, "w", encoding="utf-8") as f:
+        json.dump(args, f, ensure_ascii=False)
+    cmd = [NODE, MCP, "tool", name, "@" + af, "--compact", "--save", sf]
+    try:
+        p = subprocess.run(cmd, capture_output=True, timeout=timeout)
+        out = (p.stdout or b"").decode("utf-8", "replace")
+        err = (p.stderr or b"").decode("utf-8", "replace")
+        saved = None
+        if os.path.exists(sf):
+            try:
+                with open(sf, "r", encoding="utf-8-sig") as f:
+                    saved = json.load(f)
+            except Exception:
+                saved = None
+        return {"_stdout": out, "_stderr": err, "_rc": p.returncode, "_saved": saved}
+    finally:
+        for x in (af, sf):
+            try:
+                os.remove(x)
+            except Exception:
+                pass
+
+
+def texts(res):
+    saved = res.get("_saved")
+    node = saved
+    for _ in range(4):
+        if isinstance(node, dict) and "content" in node and isinstance(node["content"], list):
+            return "\n".join(i.get("text", "") for i in node["content"]
+                             if isinstance(i, dict) and i.get("type") == "text")
+        if isinstance(node, dict) and "result" in node and "content" not in node:
+            node = node["result"]
+            continue
+        if isinstance(node, dict) and "toolResult" in node:
+            node = node["toolResult"]
+            continue
+        break
+    if isinstance(node, dict) and "content" in node and isinstance(node["content"], list):
+        return "\n".join(i.get("text", "") for i in node["content"]
+                         if isinstance(i, dict) and i.get("type") == "text")
+    if saved is not None:
+        return json.dumps(saved, ensure_ascii=False)
+    return res.get("_stdout", "")
+
+
+def payload(res):
+    t = texts(res)
+    try:
+        v = json.loads(t)
+        for _ in range(3):
+            if isinstance(v, dict) and isinstance(v.get("result"), dict):
+                v = v["result"]
+                continue
+            break
+        return v
+    except Exception:
+        pass
+    i, j = t.find("{"), t.rfind("}")
+    if i >= 0 and j > i:
+        try:
+            return json.loads(t[i:j + 1])
+        except Exception:
+            pass
+    return {"_raw": t}
+
+
+def q(name, args=None, timeout=300):
+    return payload(mcp_tool(name, args or {}, timeout=timeout))
+
+
+if __name__ == "__main__":
+    import sys
+    nm = sys.argv[1]
+    a = sys.argv[2] if len(sys.argv) > 2 else "{}"
+    args = json.loads(a) if a.strip().startswith(("{", "[")) else json.load(open(a, encoding="utf-8-sig"))
+    print(texts(mcp_tool(nm, args)))

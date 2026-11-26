@@ -1,0 +1,165 @@
+{
+ "checks": [
+  {
+   "name": "银狼到场时是 neutral 立绘 sw_portrait",
+   "ok": true,
+   "detail": "sw_portrait"
+  },
+  {
+   "name": "台面上有可买的货",
+   "ok": true,
+   "detail": "gd_blank"
+  },
+  {
+   "name": "真的买下一件货（现金减少）",
+   "ok": true,
+   "detail": {
+    "before": 240,
+    "after": 228,
+    "cost": 12
+   }
+  },
+  {
+   "name": "货真的进了玩家名下（owned=true）",
+   "ok": true,
+   "detail": true
+  },
+  {
+   "name": "成交后立绘切到 sw_happy",
+   "ok": true,
+   "detail": "sw_happy"
+  },
+  {
+   "name": "成交标记 dealt 成立",
+   "ok": true,
+   "detail": true
+  },
+  {
+   "name": "银狼的成交台词已播出",
+   "ok": true,
+   "detail": "成交。信用点到账速度还行，下次有稀有镜像再给你留着。"
+  },
+  {
+   "name": "v3_02 截图那一帧立绘就是 sw_happy",
+   "ok": true,
+   "detail": "sw_happy"
+  }
+ ],
+ "sw_arrive": {
+  "current": "arc_silverwolf_supply",
+  "sprite": "sw_portrait",
+  "dismissable": true,
+  "framing": {
+   "ok": true,
+   "sprite": "sw_portrait",
+   "screenW": 1920,
+   "screenH": 1080,
+   "ortho": true,
+   "orthoSize": 2.7,
+   "aspect": 1.77777779,
+   "spriteWorldW": 1.1266911,
+   "spriteWorldH": 1.54,
+   "spriteMinY": 0.5711241,
+   "spriteMaxY": 2.111124,
+   "viewTop": 2.7,
+   "viewBottom": -2.7,
+   "headroom": 0.588876,
+   "footroom": 3.27112412,
+   "insideHorizontal": true,
+   "insideVertical": true,
+   "monoPos": "0.00394094,1.582904",
+   "monoActive": true,
+   "spriteEnabled": true
+  }
+ },
+ "buy": {
+  "ok": true,
+  "picked": "gd_blank",
+  "cost": 12,
+  "cashBefore": 240,
+  "cashAfter": 228,
+  "ownedNow": true,
+  "spriteBefore": "sw_portrait",
+  "spriteAfter": "sw_happy",
+  "dealt": true,
+  "line": "成交。信用点到账速度还行，下次有稀有镜像再给你留着。",
+  "started": true
+ },
+ "shot_v3_02": {
+  "name": "v3_02_sw_happy_in_character.png",
+  "path": "D:\\0TavernWeave\\probably-stolen\\shots\\arcade_v020_v3\\v3_02_sw_happy_in_character.png",
+  "width": 1920,
+  "height": 1080,
+  "bytes": 806636,
+  "probeWidth": 1920,
+  "probeHeight": 1080,
+  "nonBlackPermille": 1000,
+  "sprite": "sw_happy",
+  "line": "成交。信用点到账速度还行，下次有稀有镜像再给你留着。"
+ },
+ "express_happy": {
+  "sprite": "sw_happy",
+  "clientId": "arc_silverwolf_supply",
+  "isOurs": true,
+  "dealt": true,
+  "emptyLeavePending": false,
+  "portraits": [
+   {
+    "key": "sw_portrait",
+    "present": true,
+    "w": 796,
+    "h": 1088,
+    "ppu": 706.4935,
+    "worldW": 1.1266911,
+    "worldH": 1.54,
+    "pivot": "398,714.816"
+   },
+   {
+    "key": "sw_happy",
+    "present": true,
+    "w": 796,
+    "h": 1088,
+    "ppu": 706.4935,
+    "worldW": 1.1266911,
+    "worldH": 1.54,
+    "pivot": "398,714.816"
+   },
+   {
+    "key": "sw_sad",
+    "present": true,
+    "w": 796,
+    "h": 1088,
+    "ppu": 706.4935,
+    "worldW": 1.1266911,
+    "worldH": 1.54,
+    "pivot": "398,714.816"
+   },
+   {
+    "key": "sw_afraid",
+    "present": true,
+    "w": 796,
+    "h": 1088,
+    "ppu": 706.4935,
+    "worldW": 1.1266911,
+    "worldH": 1.54,
+    "pivot": "398,714.816"
+   }
+  ]
+ },
+ "spriteinfo": {
+  "ok": true,
+  "spriteName": "sw_happy",
+  "filterMode": "Point",
+  "mipmapCount": 1,
+  "wrapMode": "Clamp",
+  "width": 796,
+  "height": 1088,
+  "anisoLevel": 1,
+  "crisp": true,
+  "spriteWorld": {
+   "x": 1.1266911,
+   "y": 1.54
+  },
+  "dealt": true
+ }
+}

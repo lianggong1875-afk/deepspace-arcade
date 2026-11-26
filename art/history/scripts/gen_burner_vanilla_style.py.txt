@@ -1,0 +1,130 @@
+# -*- coding: utf-8 -*-
+"""刻录机 48x48（3x3）—— 第四版：以外版 printer 首帧为骨，只重画内部。
+
+前三版都是"照着自己理解画"，始终差一口气：外壳明暗、描边、玻璃窗层次对不上。
+这一版换思路——把原版 printer 的首帧当底模：
+  · 保留它的外框、明暗带、描边（= 风格 100% 同源）
+  · 上部控制区改成刻录机的面板（小屏 + 指示灯 + 旋钮）
+  · 中部大玻璃窗改成"出盘托盘 + 躺着的盘片"
+"""
+import math
+import os
+from PIL import Image
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+OUT = os.path.join(HERE, "disc_art")
+os.makedirs(OUT, exist_ok=True)
+S = 48
+VD = r"D:\steam\steamapps\workshop\content\4348910\3839773708\Textures\Items"
+
+C_OUT = (0x29, 0x22, 0x34, 255)
+C_PANEL = (0x44, 0x46, 0x4C, 255)
+C_PANEL_D = (0x33, 0x35, 0x3C, 255)
+C_GLASS_D = (0x31, 0x66, 0x69, 255)
+C_GLASS = (0x39, 0x77, 0x74, 255)
+C_GLASS_L = (0x44, 0x93, 0x84, 255)
+C_GLASS_HI = (0x6F, 0xE3, 0xE1, 255)
+C_METAL = (0xA8, 0xAE, 0xA5, 255)
+C_CREAM = (0xD5, 0xD2, 0xB8, 255)
+C_GREEN = (0x8F, 0xF2, 0xB0, 255)
+C_ORANGE = (0xE0, 0x8A, 0x40, 255)
+
+
+def put(px, x, y, c):
+    if 0 <= x < S and 0 <= y < S:
+        px[x, y] = c
+
+
+def hspan(px, y, x0, x1, c):
+    for x in range(x0, x1 + 1):
+        put(px, x, y, c)
+
+
+def vspan(px, x, y0, y1, c):
+    for y in range(y0, y1 + 1):
+        put(px, x, y, c)
+
+
+def box(px, x0, y0, x1, y1, fill, border=C_OUT):
+    for y in range(y0, y1 + 1):
+        for x in range(x0, x1 + 1):
+            if border is not None and (x in (x0, x1) or y in (y0, y1)):
+                put(px, x, y, border)
+            else:
+                put(px, x, y, fill)
+
+
+def main():
+    src = Image.open(os.path.join(VD, "vanilla__printer_running__frames.png")).convert("RGBA").crop((0, 0, S, S))
+    im = src.copy()
+    px = im.load()
+
+    # 先用原版底图铺一层"暗玻璃"覆盖中下部，再重绘
+    # 原版玻璃窗大致在 y17..44、x3..44 —— 保留它的外壳边缘，只清内部
+    for y in range(18, 44):
+        for x in range(4, 44):
+            put(px, x, y, C_GLASS_D)
+
+    # ---- 玻璃窗内的层次（模拟原版的深浅渐变）----
+    for y in range(19, 43):
+        if y % 5 == 0:
+            hspan(px, y, 5, 43, C_GLASS)
+    hspan(px, 19, 5, 24, C_GLASS_L)
+    hspan(px, 20, 5, 16, C_GLASS_L)
+
+    # ---- 出盘托盘（浅色平台，比窗略窄，形成"缩进"感）----
+    tray_y0, tray_y1 = 27, 40
+    box(px, 7, tray_y0, 41, tray_y1, C_METAL, C_OUT)
+    hspan(px, tray_y0 + 1, 8, 40, (0xC0, 0xC6, 0xBC, 255))   # 台面高光
+    hspan(px, tray_y1 - 1, 8, 40, (0x8C, 0x92, 0x8A, 255))   # 台面暗部
+
+    # ---- 托盘上躺着的盘片（俯视椭圆）----
+    cx, cy = 24.0, 33.0
+    rx, ry = 12.0, 4.4
+    for y in range(tray_y0, tray_y1 + 1):
+        for x in range(7, 42):
+            dx = (x + 0.5 - cx) / rx
+            dy = (y + 0.5 - cy) / ry
+            d = dx * dx + dy * dy
+            if d > 1.0:
+                continue
+            if d > 0.86:
+                put(px, x, y, C_OUT)
+            elif d <= 0.13:
+                put(px, x, y, C_OUT)                       # 中心孔
+            elif d <= 0.30:
+                put(px, x, y, C_GLASS_L)                   # 内圈
+            else:
+                # 盘面：左上亮银、右下青绿反光
+                put(px, x, y, C_CREAM if (dx + dy) < -0.15 else (C_METAL if (dx + dy) < 0.5 else C_GLASS_L))
+    # 盘面高光弧
+    for x in range(13, 24):
+        put(px, x, 30, C_GLASS_HI)
+    for x in range(14, 21):
+        put(px, x, 31, C_GLASS_HI)
+
+    # ---- 上部控制区：深色面板 + 小屏 + 指示灯 ----
+    box(px, 4, 6, 43, 16, C_PANEL)
+    # 小屏（青绿，带扫描线）
+    box(px, 6, 8, 24, 14, C_GLASS_D)
+    hspan(px, 10, 7, 23, C_GLASS)
+    hspan(px, 12, 7, 23, C_GLASS)
+    hspan(px, 8, 7, 13, C_GLASS_L)
+    # 右侧指示灯
+    for k, y in enumerate((8, 11, 14)):
+        put(px, 27, y, C_GREEN if k == 0 else (C_ORANGE if k == 1 else C_OUT))
+        put(px, 28, y, C_OUT)
+    # 右端旋钮（原版机器常见元素）
+    box(px, 32, 8, 41, 14, (0x5F, 0x68, 0x68, 255))
+    for y in range(9, 14):
+        hspan(px, y, 34, 39, C_METAL)
+    hspan(px, 11, 34, 39, C_PANEL)
+    put(px, 36, 9, C_OUT)
+
+    im.save(os.path.join(OUT, "burner_48.png"))
+    im.resize((S * 4, S * 4), Image.NEAREST).save(os.path.join(OUT, "burner_48_x4.png"))
+    print("写出 burner_48.png（第四版：以原版 printer 为骨）")
+
+
+if __name__ == "__main__":
+    main()

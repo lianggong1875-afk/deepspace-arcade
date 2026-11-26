@@ -1,0 +1,105 @@
+# -*- coding: utf-8 -*-
+"""场景 5：电子整备套件修翻新显卡 + 光盘修复膏修磨损盘（05 / 05b / 05c）
+
+断言：
+  · arc_refurb_kit 用在 _refurb 显卡上：成色条件变「成色：整备良品」，检视痕迹全部清零，套件消耗 1
+  · arc_disc_polish 用在磨损盗版盘上：盘面变「盘面：完好如新」，但**盗版属性保留不变**，修复膏消耗 1
+"""
+import json
+import os
+import sys
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+sys.path.insert(0, HERE)
+import live                                     # noqa: E402
+from live import probe, shot, step              # noqa: E402
+
+RESULT = {}
+
+
+def main():
+    probe("patchitem")
+    probe("safe")
+    probe("closeall")
+    if (probe("status") or {}).get("current"):
+        probe("dismiss")
+        live.wait(2.6)
+    probe("closeall")
+
+    # ---------------- 翻新显卡 → 整备良品
+    print("[1] 用电子整备套件修一块翻新显卡")
+    before = probe("refurbinfo hw_gpu_mk3_refurb")
+    print("    修前:", json.dumps({k: before.get(k) for k in ("condition", "isRefurb", "checks", "value")},
+                                   ensure_ascii=False)[:400])
+
+    r = probe("refurb hw_gpu_mk3_refurb")
+    print("[2] refurb ->", json.dumps(r, ensure_ascii=False)[:700])
+    if not r.get("ok"):
+        sys.exit("整备失败: " + json.dumps(r, ensure_ascii=False)[:300])
+    RESULT["refurb"] = r
+
+    conds = [c.get("display") for c in (r.get("after") or []) if c.get("cat") == "CATEGORY_HW_CONDITION"]
+    checks = r.get("exposeChecks") or []
+    bad = [c for c in checks if c.get("value") == 1]
+    print("[3] 修后条件:", json.dumps(conds, ensure_ascii=False), "| 检视痕迹:", json.dumps(checks, ensure_ascii=False))
+    step("真实条件变成「成色：整备良品」", conds == ["成色：整备良品"], conds)
+    step("不再是翻新件", r.get("stillRefurb") is False, r.get("stillRefurb"))
+    step("放大镜下的翻新瑕疵全部清零（5 个检查点都为 0）",
+         len(checks) == 5 and all(c.get("value") == 0 for c in checks), checks)
+    step("整备套件被消耗掉（送进去 1 份用掉 1 份）", r.get("kitsAfterUse") == r.get("kitsBeforeGive"),
+         {"beforeGive": r.get("kitsBeforeGive"), "afterUse": r.get("kitsAfterUse")})
+    step("整备后估值上升", (r.get("value") or 0) > 0, r.get("value"))
+
+    # 放大镜检视抓图（整备良品：镜片里没有瑕疵标记）
+    probe("inspect hw_gpu_mk3_refurb")
+    live.wait(1.0)
+    rec1 = shot("05_refurb_kit_result", frames=10)
+    RESULT["shot_refurb"] = rec1
+
+    probe("closeall")
+    live.wait(0.3)
+
+    # ---------------- 磨损盗版盘 → 抛光
+    print("[4] 用光盘修复膏修一张磨损的盗版盘")
+    r2 = probe("polish")
+    print("    polish ->", json.dumps(r2, ensure_ascii=False)[:800])
+    if not r2.get("ok"):
+        sys.exit("抛光失败: " + json.dumps(r2, ensure_ascii=False)[:300])
+    RESULT["polish"] = r2
+
+    print("[5] 抛光前后：磨损 %s -> %s | 盗版 %s -> %s" %
+          (r2.get("wearBefore"), r2.get("wearAfter"), r2.get("pirateBefore"), r2.get("pirateAfter")))
+    after = r2.get("after") or {}
+    step("盘面变成「盘面：完好如新」", after.get("display") == "盘面：完好如新", after)
+    step("磨损档位归零", r2.get("wearAfter") == 0, {"before": r2.get("wearBefore"), "after": r2.get("wearAfter")})
+    step("盗版属性保留不变（修复膏不改正盗版）",
+         r2.get("pirateBefore") is True and r2.get("pirateAfter") is True,
+         {"before": r2.get("pirateBefore"), "after": r2.get("pirateAfter")})
+    step("修复膏被消耗掉（送进去 1 份用掉 1 份）", r2.get("polishAfterUse") == r2.get("polishBeforeGive"),
+         {"beforeGive": r2.get("polishBeforeGive"), "afterUse": r2.get("polishAfterUse")})
+
+    disc_id = ((r2.get("disc") or {}).get("id")) or "gd_p_thatgame"
+    probe("inspect " + disc_id)
+    live.wait(1.0)
+    rec2 = shot("05b_disc_polish_result", frames=10)
+    RESULT["shot_polish"] = rec2
+
+    probe("closeall")
+    live.wait(0.3)
+
+    # ---------------- 两件耗材的物品详情（说明/风味/估值）
+    print("[6] 抓一张耗材本体的物品详情")
+    probe("giveinv arc_refurb_kit")
+    kit = probe("inspect arc_refurb_kit")
+    print("    kit ->", json.dumps({k: kit.get(k) for k in ("ok", "ui")}, ensure_ascii=False)[:300])
+    live.wait(0.8)
+    rec3 = shot("05c_consumables_inspect", frames=8)
+    RESULT["shot_consumables"] = rec3
+
+    with open(os.path.join(HERE, "result_s5.json"), "w", encoding="utf-8") as fh:
+        json.dump(RESULT, fh, ensure_ascii=False, indent=1)
+    print("done")
+
+
+if __name__ == "__main__":
+    main()

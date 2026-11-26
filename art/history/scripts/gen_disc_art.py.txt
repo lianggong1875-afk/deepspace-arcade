@@ -1,0 +1,79 @@
+# -*- coding: utf-8 -*-
+"""游戏光盘 · 物品图标母版生成 + 像素化。
+
+规格参考（我们已有物品）：
+  freya_verdict       64x48  -> 4x3 格
+  freya_verdict_chip  16x16  -> 1x1 格
+  freya_zeus_briefing 32x32  -> 2x2 格
+物品图标 = 背包格子尺寸，像素风必须硬边（NEAREST 缩放）。
+
+流程：AI 出 1024 母版 -> 裁切 -> NEAREST 缩到 32/64 -> 可选调色板收紧
+输出到 _debug_archive/disc_art/ 供挑选，确认后再进 Textures/Items。
+"""
+import os, sys
+from PIL import Image
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+sys.path.insert(0, HERE)
+from gen_art_helper import generate_fz_image
+
+OUT = os.path.join(HERE, "disc_art")
+os.makedirs(OUT, exist_ok=True)
+MODEL = "[按次计费-4X]gpt-image-2.6"
+
+# 统一的风格锚点：游戏本体是暗色工业科幻 + 青色荧光点缀，像素硬边、无字
+STYLE = ("pixel art game inventory icon, 32-bit pixel art style, dark industrial sci-fi, "
+         "deep charcoal background transparent, cyan and teal accent glow, crisp hard pixel edges, "
+         "centered single object, no text, no watermark, no UI frame, plain flat lighting")
+
+SUBJECTS = {
+    # 正版：带硬盒与防伪贴
+    "disc_genuine": ("a sealed genuine game data disc in a dark plastic jewel case, "
+                     "holographic anti-tamper seal on the corner, faint cyan circuit sheen on the disc edge"),
+    # 盗版：简装纸套 + 手写标签感
+    "disc_pirated": ("a pirated game data disc in a cheap plain paper sleeve, "
+                     "disc surface with a hand-scratched label and rough printed ring, worn edges"),
+    # 空白盘：可刻录
+    "disc_blank": ("a blank recordable data disc, bare reflective surface with a subtle cyan shimmer, "
+                   "no label, slight industrial dust, stacked on a small dark spindle hub"),
+    # 刻录机（大件，供机器贴图参考）
+    "burner_machine": ("a compact desktop disc burner machine, sci-fi industrial casing with vents and a slot loader, "
+                       "cyan status LEDs, scratched metal panels"),
+}
+
+
+def pixelize(src, size):
+    """先裁掉空白边，再用 NEAREST 缩到目标尺寸，保持硬像素边。"""
+    im = Image.open(src).convert("RGBA")
+    bbox = im.getbbox()
+    if bbox:
+        im = im.crop(bbox)
+    # 方形化，避免拉伸变形
+    w, h = im.size
+    side = max(w, h)
+    canvas = Image.new("RGBA", (side, side), (0, 0, 0, 0))
+    canvas.paste(im, ((side - w) // 2, (side - h) // 2), im)
+    return canvas.resize((size, size), Image.NEAREST)
+
+
+def main(only=None):
+    for name, subject in SUBJECTS.items():
+        if only and name != only:
+            continue
+        raw = os.path.join(OUT, "%s_raw.png" % name)
+        if not os.path.exists(raw):
+            prompt = "%s, %s" % (subject, STYLE)
+            ep, n = generate_fz_image(prompt, raw, model=MODEL, size="1024x1024")
+            print("%-16s 生成 via %s (%d bytes)" % (name, ep, n), flush=True)
+        else:
+            print("%-16s 复用母版" % name, flush=True)
+
+        for size in (32, 64):
+            px = pixelize(raw, size)
+            dst = os.path.join(OUT, "%s_%d.png" % (name, size))
+            px.save(dst)
+            print("   -> %s" % os.path.basename(dst), flush=True)
+
+
+if __name__ == "__main__":
+    main(sys.argv[1] if len(sys.argv) > 1 else None)

@@ -1,0 +1,153 @@
+# -*- coding: utf-8 -*-
+"""场景 2：银狼每周供货 + 本周热销大作口头情报 + 四态表情（02 / 02b / 02c / 02d）
+
+断言：
+  · 台面出现 刻录机/芯片/空白盘/整备耗材（arc_refurb_kit、arc_disc_polish）与至少一件硬件
+  · 对话里出现本周热销游戏名（ArcRelease.CurrentTitleName()）
+  · 拔枪 → sw_afraid；成交 → sw_happy（dealt 标记成立）；空手送客 → sw_sad
+
+抓图技巧（真机踩出来的）：
+  · 先 hold 1 关掉「自动下一句」，台词才会停在原地等，气泡有时间按打字过程排版；
+  · 表情用 exprshot 在**抓帧前一刻**套上，避开"高兴表情 3 秒后自动回默认"的时间窗。
+"""
+import json
+import os
+import sys
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+sys.path.insert(0, HERE)
+import live                                     # noqa: E402
+from live import probe, shot, collect, step     # noqa: E402
+
+RESULT = {}
+
+
+def front_ids():
+    fr = probe("front") or {}
+    return [x.get("id") for x in (fr.get("items") or [])], fr
+
+
+def clear_counter():
+    probe("closeall")
+    if (probe("status") or {}).get("current"):
+        probe("dismiss")
+        live.wait(2.6)
+    probe("closeall")
+    live.wait(0.3)
+
+
+def main():
+    probe("hold 1")
+    clear_counter()
+
+    hot = probe("releaseinfo") or {}
+    hotname = hot.get("hotTitle")
+    print("[0] 本周热销 =", hotname, "| day =", hot.get("day"))
+
+    print("[1] 触发 arc_silverwolf_supply 上门")
+    r = probe("sw supply")
+    if not r.get("ok"):
+        sys.exit("供货客户触发失败: " + json.dumps(r, ensure_ascii=False)[:300])
+    print("    ->", json.dumps({k: r.get(k) for k in ("current", "sprite", "dismissable", "storeState", "shutterClosed")},
+                               ensure_ascii=False))
+    live.wait(0.7)
+    probe("flush")
+
+    ids, fr = front_ids()
+    print("[2] 台面:", json.dumps(ids, ensure_ascii=False))
+    RESULT["front"] = {"ids": ids, "count": fr.get("count")}
+    step("台面出现刻录设备或芯片",
+         any((i or "").startswith("arc_burner") for i in ids) or any((i or "").startswith("gd_chip_") for i in ids), ids)
+    step("台面出现空白盘", sum(1 for i in ids if i == "gd_blank") >= 2, ids)
+    step("台面出现整备耗材（套件/修复膏）",
+         "arc_refurb_kit" in ids or "arc_disc_polish" in ids, ids)
+    step("台面出现至少一件硬件", any((i or "").startswith("hw_") for i in ids), ids)
+    step("供货客户可轰走（dismissable=true）", r.get("dismissable") is True, r.get("dismissable"))
+
+    # ---- 02 主图：第二句是「本周热销情报」 ----
+    print("[3] 推进到「本周热销情报」那一句 -> 02_sw_expressions_and_supply.png")
+    texts, main_shot = [], None
+    for _ in range(6):
+        d = probe("dlg")
+        if not d.get("active"):
+            break
+        texts.append({"title": d.get("title"), "text": d.get("text"), "sprite": d.get("sprite")})
+        text = d.get("text") or ""
+        if (hotname and hotname in text) or "情报" in text:
+            probe("skip")
+            live.wait(0.6)
+            main_shot = shot("02_sw_expressions_and_supply", frames=6)
+            break
+        if d.get("isChoice"):
+            probe("pick 0")
+            continue
+        probe("step 1")
+        live.wait(0.35)
+
+    joined = " | ".join((t.get("text") or "") for t in texts)
+    RESULT["supply_texts"] = texts
+    step("对话点名本周热销", (hotname or "\0") in joined, joined[:240])
+    step("拿到 02 主图", main_shot is not None, main_shot)
+    RESULT["shot02"] = main_shot
+
+    # ---- 02b 拔枪 → sw_afraid（开枪视角会推近镜头，正好看清立绘细节） ----
+    print("[4] 拔枪瞄准 → sw_afraid")
+    a = probe("aim")
+    print("    aim ->", json.dumps({k: a.get(k) for k in ("ok", "shootingMode", "sprite")}, ensure_ascii=False))
+    live.wait(0.5)
+    rec_b = shot("02b_sw_afraid", frames=10)
+    st = probe("swstate")
+    fr_b = probe("framing") or {}
+    RESULT["afraid"] = {"express": st.get("express"), "shot": rec_b, "framing": fr_b}
+    step("表情切到 sw_afraid", (st.get("express") or {}).get("sprite") == "sw_afraid",
+         (st.get("express") or {}).get("sprite"))
+    step("拔枪近景里立绘头顶不出框", (fr_b.get("headroom") or -9) > 0, fr_b.get("headroom"))
+    step("拔枪近景里立绘完整可见", bool(fr_b.get("insideVertical")) and bool(fr_b.get("insideHorizontal")),
+         {"v": fr_b.get("insideVertical"), "h": fr_b.get("insideHorizontal")})
+    probe("holster")
+    live.wait(0.3)
+
+    # ---- 02c 成交 → sw_happy（换一位新客：开枪/收枪之后原版对话状态会被打断，混在一起不可靠） ----
+    print("[5] 换一位新客，成交 → sw_happy")
+    clear_counter()
+    r3 = probe("sw supply")
+    print("    supply#2 ->", json.dumps({k: r3.get(k) for k in ("current", "sprite")}, ensure_ascii=False))
+    live.wait(0.9)
+    dd = probe("deal")
+    print("    deal ->", json.dumps({k: dd.get(k) for k in ("ok", "started", "sprite")}, ensure_ascii=False))
+    live.wait(0.3)
+    sn = probe("shownext")                     # 播银狼的成交台词（模组 Harmony 后置插进来的那句）
+    line = (sn.get("dialog") or {}).get("text")
+    print("    成交台词:", json.dumps(line, ensure_ascii=False)[:120])
+    live.wait(1.0)                             # 让气泡按打字过程排版
+    es = probe("exprshot happy 02c_sw_happy 2")
+    rec_c = collect("02c_sw_happy")
+    RESULT["happy"] = {"express": es.get("express"), "shot": rec_c, "line": line}
+    step("截图那一帧立绘就是 sw_happy", rec_c.get("sprite") == "sw_happy", rec_c.get("sprite"))
+    step("成交标记 dealt == true", (es.get("express") or {}).get("dealt") is True,
+         (es.get("express") or {}).get("dealt"))
+    step("成交台词已显示", bool(line), line)
+
+    # ---- 02d 空手送客 → sw_sad（再换一位新客；这一段放回原版自动推进的节奏最好抓） ----
+    print("[6] 再换一位新客，空手送客 → sw_sad")
+    probe("hold 1")
+    clear_counter()
+    r4 = probe("sw supply")
+    print("    supply#3 ->", json.dumps({k: r4.get(k) for k in ("current", "sprite")}, ensure_ascii=False))
+    live.wait(0.9)
+    probe("dismissshot 02d_sw_sad")
+    rec_d = collect("02d_sw_sad")
+    line2 = rec_d.get("line")
+    print("    失落台词:", json.dumps(line2, ensure_ascii=False)[:120])
+    RESULT["sad"] = {"shot": rec_d, "line": line2}
+    step("截图那一帧立绘就是 sw_sad", rec_d.get("sprite") == "sw_sad", rec_d.get("sprite"))
+    step("空手送客台词已显示", bool(line2), line2)
+
+    probe("safe")
+    with open(os.path.join(HERE, "result_s2.json"), "w", encoding="utf-8") as fh:
+        json.dump(RESULT, fh, ensure_ascii=False, indent=1)
+    print("done")
+
+
+if __name__ == "__main__":
+    main()

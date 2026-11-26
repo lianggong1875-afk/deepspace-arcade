@@ -1,0 +1,69 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!--
+    DeepSpaceArcade build.
+
+    The game ships the Unity Mono runtime, so this library is compiled against the
+    assemblies that sit in the installed game's Managed folder instead of NuGet
+    reference packs (none are installed on this machine). That means:
+      NoStdLib + DisableImplicitFrameworkReferences + explicit HintPath references,
+      all Private=false so nothing is ever copied next to the mod DLL.
+    Output goes to bin\DeepSpaceArcade.dll; deploy-arcade.ps1 mirrors it into the game.
+  -->
+  <PropertyGroup>
+    <TargetFramework>net472</TargetFramework>
+    <LangVersion>9.0</LangVersion>
+    <AssemblyName>DeepSpaceArcade</AssemblyName>
+    <RootNamespace>DeepSpaceArcade</RootNamespace>
+    <EnableDefaultCompileItems>false</EnableDefaultCompileItems>
+    <GenerateAssemblyInfo>false</GenerateAssemblyInfo>
+    <NoStdLib>true</NoStdLib>
+    <DisableImplicitFrameworkReferences>true</DisableImplicitFrameworkReferences>
+    <NoWarn>1701;1702;1591</NoWarn>
+    <WarningLevel>4</WarningLevel>
+    <DebugType>none</DebugType>
+    <ProduceReferenceAssembly>false</ProduceReferenceAssembly>
+    <AppendTargetFrameworkToOutputPath>false</AppendTargetFrameworkToOutputPath>
+    <AutoGenerateBindingRedirects>false</AutoGenerateBindingRedirects>
+    <CheckEolTargetFramework>false</CheckEolTargetFramework>
+    <OutputPath>bin\</OutputPath>
+    <ManagedDir>D:\steam\steamapps\common\Probably Stolen\Probably Stolen_Data\Managed</ManagedDir>
+  </PropertyGroup>
+  <ItemGroup>
+    <Compile Include="src\**\*.cs" />
+    <!--
+      鉴定助手的兼容**不再走反射绑定**，相关源码已降级为 .cs.off（只在文件系统里留档，不参与编译）：
+        · ArcAppraisalCompat.ReflectBinding.cs(.off)
+        · ArcAppraisalCompat.ReflectBinding.Patches.cs(.off)
+      原因：助手 1.1.1 没有公开的跨模组服务，反射绑定在"运行时算出来的类型"上取成员，
+      会被宿主加载器判成未声明的能力 reflection-external（Unscannable/Retiring），整份 DLL 进不去；
+      改走 Harmony 的 AccessTools 也一样被判（见 build/lead-gate-015、build/lead-gate-015b 的扫描日志）。
+
+      现在的做法照工坊那个「鉴定助手 · 模组兼容补丁」（totrymod 0.1.0）的思路：它其实不碰助手，
+      只是自己盯原版 InspectionUIManager，再用原版 CustomUIManager.CreateWindow 挂一扇只读浮窗。
+      对应源码是 src\ArcAppraisalPane.cs（浮窗）与 src\ArcAppraisalReadout.cs（判定与文案），
+      两者都只用原版类型，所以能力面仍然只有 files。
+    -->
+
+    <Reference Include="mscorlib"><HintPath>$(ManagedDir)\mscorlib.dll</HintPath><Private>false</Private></Reference>
+    <Reference Include="System"><HintPath>$(ManagedDir)\System.dll</HintPath><Private>false</Private></Reference>
+    <Reference Include="System.Core"><HintPath>$(ManagedDir)\System.Core.dll</HintPath><Private>false</Private></Reference>
+    <Reference Include="System.Xml"><HintPath>$(ManagedDir)\System.Xml.dll</HintPath><Private>false</Private></Reference>
+    <Reference Include="System.Xml.Linq"><HintPath>$(ManagedDir)\System.Xml.Linq.dll</HintPath><Private>false</Private></Reference>
+    <Reference Include="netstandard"><HintPath>$(ManagedDir)\netstandard.dll</HintPath><Private>false</Private></Reference>
+    <Reference Include="Newtonsoft.Json"><HintPath>$(ManagedDir)\Newtonsoft.Json.dll</HintPath><Private>false</Private></Reference>
+    <Reference Include="UnityEngine.CoreModule"><HintPath>$(ManagedDir)\UnityEngine.CoreModule.dll</HintPath><Private>false</Private></Reference>
+    <Reference Include="UnityEngine.InputLegacyModule"><HintPath>$(ManagedDir)\UnityEngine.InputLegacyModule.dll</HintPath><Private>false</Private></Reference>
+    <Reference Include="UnityEngine.TextRenderingModule"><HintPath>$(ManagedDir)\UnityEngine.TextRenderingModule.dll</HintPath><Private>false</Private></Reference>
+    <Reference Include="UnityEngine.AudioModule"><HintPath>$(ManagedDir)\UnityEngine.AudioModule.dll</HintPath><Private>false</Private></Reference>
+    <Reference Include="UnityEngine.UIModule"><HintPath>$(ManagedDir)\UnityEngine.UIModule.dll</HintPath><Private>false</Private></Reference>
+    <Reference Include="UnityEngine.UI"><HintPath>$(ManagedDir)\UnityEngine.UI.dll</HintPath><Private>false</Private></Reference>
+    <Reference Include="Unity.TextMeshPro"><HintPath>$(ManagedDir)\Unity.TextMeshPro.dll</HintPath><Private>false</Private></Reference>
+    <Reference Include="UnityEngine.JSONSerializeModule"><HintPath>$(ManagedDir)\UnityEngine.JSONSerializeModule.dll</HintPath><Private>false</Private></Reference>
+    <Reference Include="UnityEngine.Physics2DModule"><HintPath>$(ManagedDir)\UnityEngine.Physics2DModule.dll</HintPath><Private>false</Private></Reference>
+    <!-- ArcAssets 用 Texture2D.LoadImage（ImageConversion 扩展方法）补读磁盘 PNG -->
+    <Reference Include="UnityEngine.ImageConversionModule"><HintPath>$(ManagedDir)\UnityEngine.ImageConversionModule.dll</HintPath><Private>false</Private></Reference>
+    <Reference Include="Assembly-CSharp"><HintPath>$(ManagedDir)\Assembly-CSharp.dll</HintPath><Private>false</Private></Reference>
+    <Reference Include="Assembly-CSharp-firstpass"><HintPath>$(ManagedDir)\Assembly-CSharp-firstpass.dll</HintPath><Private>false</Private></Reference>
+    <Reference Include="0Harmony"><HintPath>$(ManagedDir)\0Harmony.dll</HintPath><Private>false</Private></Reference>
+  </ItemGroup>
+</Project>

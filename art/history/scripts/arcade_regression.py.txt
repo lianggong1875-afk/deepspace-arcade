@@ -1,0 +1,306 @@
+# -*- coding: utf-8 -*-
+"""深空电玩 · 真机回归
+
+覆盖：物品注册 / sprite 尺寸与格数 / 鉴定检查点随机性（盗版至少 1 处缺陷）/
+      检视 UI / 对峙判定 / 曝光前后掉价 / 竖放切换 / 硬件翻新掉价 /
+      **按型号出题的硬件检视（七型号 x 各自五个部位）**。
+只动 Slot 1 测试档，不写盘。
+
+注：`hw_hi_*_def_*` 这些**动态拼出来**的贴图名探针里没有逐个列举，
+    它们的到位情况由 arcade_static_audit.py 负责静态核对；
+    这里核对的是"这件硬件的五个检查位是不是它自己的部位、现场标签对不对"。
+"""
+import json
+import os
+import sys
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+sys.path.insert(0, HERE)
+from arcade_test import probe, ids          # noqa: E402
+from mcp_cli import mcp_tool, payload       # noqa: E402
+
+TITLES = ['thatgame', 'brokenring', 'blackape', 'biohazard',
+          'wasteland', 'blockcraft', 'neon2077', 'starfield']
+
+# 型号 -> 检视面按位序（= ARC_CHK_SEAL..HUB）该显示的五个部位
+HW_SHEET = {
+    'hw_gpu_mk1': ['散热器螺丝', '金手指', '风扇轮毂', '挡板固定脚', '板上元件'],
+    'hw_gpu_mk2': ['散热器螺丝', '金手指', '风扇轮毂', '外接供电', '挡板固定脚'],
+    'hw_gpu_mk3': ['散热器螺丝', '金手指', '风扇轮毂', '外接供电', '顶部灯条'],
+    'hw_ram_32x': ['金手指', '颗粒封装', '板上贴片', '防呆缺口', '焊点助焊剂'],
+    'hw_ram_64x': ['固定螺丝', '散热鳍片', '导光条', '金手指', '壳体接缝'],
+    'hw_ram_128x': ['固定螺丝', '散热鳍片', '导光条', '金手指', '顶部缺口'],
+    'hw_console': ['框架螺丝', '底部触点', '风扇轮毂', '机身铭牌', '双排连接器'],
+}
+# 内存条上绝对不该出现的词（旧版就错在这里）
+RAM_BANNED = ['风扇', '轮毂', '轴承', '贴纸', '供电', '插拔口']
+HW_VALUE = {'hw_gpu_mk1': 180, 'hw_gpu_mk2': 420, 'hw_gpu_mk3': 900,
+            'hw_ram_32x': 90, 'hw_ram_64x': 220, 'hw_ram_128x': 480,
+            'hw_console': 650}
+
+PASS, FAIL, SKIP = [], [], []
+
+
+def check(name, cond, detail=''):
+    if cond:
+        PASS.append(name)
+        print('  [PASS] %s %s' % (name, detail))
+    else:
+        FAIL.append('%s %s' % (name, detail))
+        print('  [FAIL] %s %s' % (name, detail))
+    return cond
+
+
+def section(t):
+    print('\n== ' + t + ' ==')
+
+
+def toggle_labels():
+    """读原版疑点栏五格的现场文案（Toggle1..Toggle5，顺序就是存档位序）。
+
+    这条通道依赖 UI 查询的可见性时序（面板刚开、CanvasGroup 还在淡入时会查不到），
+    所以只作为辅助信息；判定用的是 mod 自己落的绑定日志（见 bind_log）。
+    """
+    r = payload(mcp_tool('query_ui', {'view': 'overview', 'max_nodes': 1200}, timeout=180))
+    out = {}
+    for e in (r.get('entries') or []):
+        nm = (e.get('name') or '')
+        if nm.startswith('Toggle') and nm[6:].isdigit():
+            out[int(nm[6:])] = e.get('text') or ''
+    return out
+
+
+def bind_log(item_id):
+    """mod 在疑点栏绑定后落的日志：`[Arcade] toggles <id> -> 甲|乙|丙|丁|戊`。"""
+    try:
+        lg = payload(mcp_tool('get_game_logs',
+                              {'contains': 'toggles ' + item_id, 'limit': 20},
+                              timeout=120))
+        msgs = [e.get('message') or '' for e in (lg.get('entries') or [])]
+        msgs = [m for m in msgs if 'toggles ' + item_id in m]
+        if not msgs:
+            return None
+        tail = msgs[-1].split('->', 1)[-1].strip()
+        return tail.split('|')
+    except Exception:
+        return None
+
+
+def main():
+    st = json.loads(json.dumps(probe('status')))
+    print('status:', json.dumps(st, ensure_ascii=False))
+    if not check('载入的是 Slot1 / Day12', st.get('day') == 12, str(st.get('day'))):
+        print('!! 基线不对，中止')
+        return 1
+
+    # ---------------------------------------------------------------- 1 光盘注册
+    section('光盘注册与伪装')
+    d = probe('discs')
+    check('光盘 16 个', d.get('count') == 16, str(d.get('count')))
+    rows = {r['id']: r for r in d.get('rows', []) if r.get('ok')}
+    for k in TITLES:
+        g = rows.get('gd_g_' + k, {})
+        p = rows.get('gd_p_' + k, {})
+        check('%s 正盗版同名' % k, g.get('name') == p.get('name'), '%s | %s' % (g.get('name'), p.get('name')))
+        check('%s 正盗版同图' % k, g.get('sprite') == p.get('sprite'), p.get('sprite'))
+        check('%s 盗版伪装成真品' % k,
+              p.get('fake') == 'genuineStamp' and p.get('real') == 'counterfeitStamp',
+              '%s -> %s' % (p.get('fake'), p.get('real')))
+
+    # ---------------------------------------------------------------- 2 硬件
+    section('硬件 sprite 与格数')
+    expect = {'hw_gpu_mk1': (48, 32), 'hw_gpu_mk2': (48, 32), 'hw_gpu_mk3': (48, 32),
+              'hw_ram_32x': (48, 16), 'hw_ram_64x': (48, 16), 'hw_ram_128x': (48, 16),
+              'hw_console': (32, 32)}
+    for pid, (w, h) in expect.items():
+        r = probe('arcitem ' + pid)
+        if not r.get('ok'):
+            check(pid + ' 可取', False, str(r.get('error')))
+            continue
+        check('%s 尺寸 %dx%d' % (pid, w, h), r.get('sw') == w and r.get('sh') == h,
+              '%dx%d 格=%dx%d' % (r.get('sw'), r.get('sh'), r.get('gridW'), r.get('gridH')))
+
+    # ---------------------------------------------------------------- 3 检查点
+    section('鉴定检查点随机性')
+    g = probe('arcitem gd_g_thatgame')
+    check('正版 5 项全无缺陷', g.get('checks') == [0, 0, 0, 0, 0], str(g.get('checks')))
+
+    # 盗版盘的缺陷数设计：
+    #   做得最像的那一档 = 只有内圈序列号（下标 2）一处破绽；
+    #   其余档次破绽越少越像真盘，但**永远至少一处、最多四处**。
+    # 每个 arcitem 调用都会新建实例、重新摇缺陷，所以同一款多摇几次就是在抽样。
+    SAMPLES = 6
+    dist = []
+    serial_only = 0
+    for k in TITLES:
+        for _ in range(SAMPLES):
+            r = probe('arcitem gd_p_' + k)
+            c = r.get('checks') or []
+            n = sum(1 for x in c if x == 1)
+            dist.append(n)
+            if n == 1 and c and c[2] == 1:
+                serial_only += 1
+    print('  抽样 %d 次，缺陷数分布: %s' % (len(dist), sorted(dist)))
+    check('盗版每件至少 1 处缺陷（不会再出现 0）',
+          all(n >= 1 for n in dist), str(sorted(set(dist))))
+    check('盗版每件最多 4 处缺陷', all(n <= 4 for n in dist), str(sorted(set(dist))))
+    check('盗版缺陷数落在 1~4', all(1 <= n <= 4 for n in dist), str(sorted(set(dist))))
+    check('盗版缺陷数有随机性', len(set(dist)) >= 2, str(sorted(set(dist))))
+    print('  [INFO] 只差内圈序列号的精仿盘命中 %d / %d 次' % (serial_only, len(dist)))
+
+    # ---------------------------------------------------------------- 4 sprite
+    section('放大镜图层 sprite')
+    lay = probe('arclayers')
+    check('检视 sprite 全部命中（%s 个）' % lay.get('hit'),
+          lay.get('ok') and lay.get('missCount') == 0,
+          'hit=%s miss=%s' % (lay.get('hit'), lay.get('miss')))
+
+    # ---------------------------------------------------------------- 5 检视 UI
+    section('检视 UI')
+    ins = probe('arcinspect gd_p_thatgame')
+    check('检视面板已打开', ins.get('panelOpen') is True)
+    # 原版规矩：没有顾客在场就不弹对质栏（此时"对质"没有对象）
+    check('疑点栏始终显示（玩家可自行验货）', ins.get('confrontOpen') is True)
+    try:
+        lg = payload(mcp_tool('get_game_logs', {'contains': 'inspect view built', 'limit': 10}, timeout=120))
+        msgs = [e.get('message') or '' for e in (lg.get('entries') or [])]
+        last = msgs[-1] if msgs else ''
+        check('检视图层挂在 _InspectionUI + Mask', ('_InspectionUI' in last and 'Mask' in last), last[:110])
+    except Exception as e:
+        check('检视图层挂在 _InspectionUI + Mask', False, str(e))
+
+    # ---------------------------------------------------------------- 5b 对质判定
+    section('对质判定四分支')
+    # 注意：arcconfront 会先反射调用 ArcInspect.TryConfront（现在是**纯判定、零副作用**），
+    # 再走一次真实的 ui.OnConfront()。测试档现场没有上门顾客，
+    # 所以真实入口应当"判定成立但不结算" —— 这正是以前假绿灯的根因：
+    # 旧版 TryConfront 自己就会揭露并置 ALREADY_CONFRONTED，探针一调就把货揭穿了。
+    a = probe('arcconfront gd_p_blackape -1')
+    check('勾对缺陷 -> 判定成功', a.get('verdict') is True, str(a.get('truth')))
+    check('无顾客时判定成立但不结算（探针不再自己揭货）',
+          a.get('exposed') is False and a.get('valueAfter') == a.get('valueBefore'),
+          'exposed=%s value=%s->%s' % (a.get('exposed'), a.get('valueBefore'), a.get('valueAfter')))
+    b = probe('arcconfront gd_p_blackape 0')
+    check('一处不勾 -> 判定失败', b.get('verdict') is False)
+    c = probe('arcconfront gd_g_blackape -1')
+    check('正版误指 -> 判定失败', c.get('verdict') is False, str(c.get('truth')))
+    e = probe('arcconfront gd_p_starfield -1')
+    tr2 = e.get('truth') or []
+    check('按真实缺陷勾选 -> 判定成功',
+          e.get('verdict') is True and sum(1 for v in tr2 if v == 1) >= 1,
+          'mask=%s truth=%s' % (e.get('mask'), tr2))
+
+    # ---------------------------------------------------------------- 6 掉价
+    section('曝光前后掉价')
+    v = probe('arcvalue gd_p_thatgame')
+    check('盗版曝光后掉价', v.get('valueAfter', 0) < v.get('valueBefore', 0),
+          '%s -> %s' % (v.get('valueBefore'), v.get('valueAfter')))
+    vg = probe('arcvalue gd_g_thatgame')
+    check('正版曝光不掉价', vg.get('valueAfter') == vg.get('valueBefore'),
+          '%s -> %s' % (vg.get('valueBefore'), vg.get('valueAfter')))
+
+    # ---------------------------------------------------------------- 7 翻新硬件
+    section('翻新硬件掉价')
+    hw = probe('discvalue hw_gpu_mk2_refurb')
+    if hw.get('ok'):
+        check('翻新显卡曝光前是全新价', hw.get('valueBefore') == 420, str(hw.get('valueBefore')))
+        check('翻新显卡曝光后掉价', hw.get('valueAfter', 0) < hw.get('valueBefore', 0),
+              '%s -> %s' % (hw.get('valueBefore'), hw.get('valueAfter')))
+    else:
+        check('hw_gpu_mk2_refurb 可取', False, str(hw.get('error')))
+    hwn = probe('discvalue hw_gpu_mk2')
+    if hwn.get('ok'):
+        check('全新显卡曝光不掉价', hwn.get('valueAfter') == hwn.get('valueBefore'),
+              '%s -> %s' % (hwn.get('valueBefore'), hwn.get('valueAfter')))
+
+    # ---------------------------------------------------------------- 8 按型号出题
+    section('硬件检视：七个型号各自的五个部位')
+    counts = []
+    zero_new = True
+    for pid, names in HW_SHEET.items():
+        if len(names) != 5:
+            check('%s 题面 5 项' % pid, False, str(len(names)))
+        # 全新件：五项必须全干净
+        r = probe('arcitem ' + pid)
+        if not r.get('ok'):
+            check('%s 全新件可取' % pid, False, str(r.get('error')))
+            continue
+        if r.get('checks') != [0, 0, 0, 0, 0]:
+            zero_new = False
+            check('%s 全新件五项全 0' % pid, False, str(r.get('checks')))
+        # 翻新件：多次抽样，缺陷数必须落在 1~3，且位值只允许 0/1
+        seen = []
+        bad_val = None
+        for _ in range(4):
+            rr = probe('arcitem ' + pid + '_refurb')
+            c = rr.get('checks') or []
+            for v in c:
+                if v not in (0, 1):
+                    bad_val = c
+            seen.append(sum(1 for v in c if v == 1))
+            counts.append(seen[-1])
+        check('%s 翻新件缺陷数落在 1~3' % pid, all(1 <= n <= 3 for n in seen), str(seen))
+        check('%s 检查位取值只有 0/1' % pid, bad_val is None, str(bad_val))
+    check('七个型号全新件全部五项全干净', zero_new)
+    check('翻新件抽样覆盖 1 与 3 两端', min(counts) == 1 and max(counts) == 3,
+          'samples=%s' % (sorted(set(counts))))
+
+    # 现场标签：每件硬件的疑点栏必须换成它自己的部位名
+    for pid, names in HW_SHEET.items():
+        ins = probe('arcinspect ' + pid + '_refurb')
+        if not ins.get('ok'):
+            check('%s 可开镜检视' % pid, False, str(ins.get('error')))
+            continue
+        check('%s 检视面板已打开' % pid, ins.get('panelOpen') is True)
+        check('%s 疑点栏已展开' % pid, ins.get('confrontOpen') is True)
+        got = bind_log(pid + '_refurb')
+        check('%s 疑点栏 = 本型号的五个部位（绑定日志）' % pid, got == names, '%s' % (got,))
+        ui_lab = [toggle_labels().get(i) for i in range(1, 6)]
+        if all(x is not None for x in ui_lab):
+            check('%s 现场文案与绑定一致（UI 查询）' % pid, ui_lab == names, '%s' % (ui_lab,))
+        else:
+            print('  [INFO] %s UI 查询此刻只看到 %s（面板淡入时序），以绑定日志为准'
+                  % (pid, [x for x in ui_lab if x]))
+        src = got or names
+        if pid.startswith('hw_ram'):
+            bad = [w for w in RAM_BANNED if any(w in (x or '') for x in src)]
+            check('%s 不再出现风扇/轴承/贴纸/供电' % pid, not bad, str(bad))
+    probe('closeall')
+
+    # 型号表与对质判定一致：按真实缺陷勾选必成功，乱勾必失败
+    section('硬件对质判定')
+    for pid in ('hw_ram_32x', 'hw_ram_64x', 'hw_ram_128x', 'hw_console'):
+        a = probe('arcconfront %s_refurb -1' % pid)
+        truth = a.get('truth') or []
+        check('%s 按真实缺陷勾 -> 判定成功' % pid,
+              a.get('verdict') is True and sum(1 for v in truth if v == 1) >= 1,
+              'truth=%s' % (truth,))
+        b = probe('arcconfront %s_refurb 0' % pid)
+        check('%s 一处不勾 -> 判定失败' % pid, b.get('verdict') is False)
+    g2 = probe('arcconfront hw_console -1')
+    check('全新终端被乱指 -> 判定失败', g2.get('verdict') is False, str(g2.get('truth')))
+
+    section('硬件掉价（内存 / 终端）')
+    for pid in ('hw_ram_32x', 'hw_ram_64x', 'hw_ram_128x', 'hw_console'):
+        v2 = probe('discvalue %s_refurb' % pid)
+        if not v2.get('ok'):
+            check('%s_refurb 可取' % pid, False, str(v2.get('error')))
+            continue
+        check('%s 翻新件曝光前是全新价' % pid,
+              v2.get('valueBefore') == HW_VALUE[pid], str(v2.get('valueBefore')))
+        check('%s 翻新件曝光后掉价' % pid,
+              v2.get('valueAfter', 0) < v2.get('valueBefore', 0),
+              '%s -> %s' % (v2.get('valueBefore'), v2.get('valueAfter')))
+
+    # ---------------------------------------------------------------- 汇总
+    print('\n' + '=' * 60)
+    print('PASS %d / FAIL %d' % (len(PASS), len(FAIL)))
+    if FAIL:
+        for f in FAIL:
+            print('  x', f)
+    print('=' * 60)
+    return 1 if FAIL else 0
+
+
+if __name__ == '__main__':
+    sys.exit(main())

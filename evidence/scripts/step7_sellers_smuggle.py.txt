@@ -1,0 +1,162 @@
+# -*- coding: utf-8 -*-
+"""场景 6：上门散客卖家 + 收纳盒藏匿小违禁品 + 换周热销标签同步（06 / 06b）
+
+断言：
+  · arc_disc_seller / arc_hw_seller 上门并把货摆到柜台（owned=false，玩家要付钱收）
+  · 小体积违禁品能塞进 arc_disc_case，并被自动打上 ARC_SMUGGLEABLE_TAG
+  · 免检掷骰真的会跑（AvoidChanceOf > 0，多次取样既有躲过也有被查出）
+  · ArcRelease 换周后，在库旧盘的「本周新作」热销词条会自动增删
+"""
+import json
+import os
+import sys
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+sys.path.insert(0, HERE)
+import live                                     # noqa: E402
+from live import probe, shot, step              # noqa: E402
+
+RESULT = {}
+
+
+def clear_counter():
+    probe("closeall")
+    if (probe("status") or {}).get("current"):
+        probe("dismiss")
+        live.wait(2.6)
+    probe("closeall")
+
+
+def main():
+    probe("patchitem")
+    probe("safe")
+    clear_counter()
+
+    # ---------------- 上门卖家
+    print("[1] 二手盘卖家上门")
+    r = probe("sellers disc")
+    print("    ->", json.dumps({k: r.get(k) for k in ("ok", "current", "storeState", "shutterClosed")},
+                               ensure_ascii=False))
+    live.wait(0.8)
+    probe("skip")
+    live.wait(0.3)
+    d = probe("dlg")
+    print("    开场白:", json.dumps((d.get("text") or "")[:60], ensure_ascii=False))
+    for _ in range(3):
+        d = probe("dlg")
+        if not d.get("active"):
+            break
+        probe("step 1")
+        live.wait(0.3)
+    probe("flush")
+    fr = probe("front") or {}
+    ids = [x.get("id") for x in (fr.get("items") or [])]
+    print("[2] 台面（卖家带来的货）:", json.dumps(ids, ensure_ascii=False))
+    RESULT["disc_seller"] = {"front": fr, "text": (d.get("text") or "")}
+    step("二手盘卖家带来了游戏盘", any((i or "").startswith(("gd_g_", "gd_p_")) for i in ids), ids)
+    live.wait(0.4)
+    rec1 = shot("06_inbound_sellers", frames=10)
+    RESULT["shot_sellers"] = rec1
+    step("拿到 06 截图", rec1.get("width") == 1920, rec1.get("name"))
+
+    clear_counter()
+
+    print("[3] 拆机硬件卖家上门")
+    r2 = probe("sellers hw")
+    print("    ->", json.dumps({k: r2.get(k) for k in ("ok", "current", "storeState")}, ensure_ascii=False))
+    live.wait(0.9)
+    probe("skip")
+    live.wait(0.3)
+    for _ in range(2):
+        d = probe("dlg")
+        if not d.get("active"):
+            break
+        probe("step 1")
+        live.wait(0.3)
+    probe("flush")
+    fr2 = probe("front") or {}
+    ids2 = [x.get("id") for x in (fr2.get("items") or [])]
+    print("    台面:", json.dumps(ids2, ensure_ascii=False))
+    RESULT["hw_seller"] = {"front": fr2}
+    step("硬件卖家带来了硬件", any((i or "").startswith("hw_") for i in ids2), ids2)
+    live.wait(0.4)
+    rec2 = shot("06b_hw_seller", frames=10)
+    RESULT["shot_hw_seller"] = rec2
+
+    clear_counter()
+
+    # ---------------- 收纳盒藏私货
+    print("[4] 光盘收纳盒 + 小体积违禁品")
+    box = probe("casesetup")
+    print("    box ->", json.dumps(box, ensure_ascii=False)[:300])
+    # 试几个小件违禁品，取第一个能塞进去的
+    candidates = ["sec_keycard", "pill2", "battery_dis100", "oxycodone_pill"]
+    hit = None
+    tries = []
+    for cid in candidates:
+        rr = probe("caseput " + cid)
+        tries.append({"id": cid, "ok": rr.get("ok"), "contraband": rr.get("contraband"),
+                      "failed": rr.get("failed"), "tags": rr.get("tagSmuggleable"),
+                      "avoidChance": rr.get("avoidChance"), "hits": rr.get("avoidHits"),
+                      "trials": rr.get("avoidTrials"), "error": rr.get("error")})
+        print("    %-16s contraband=%s ok=%s failed=%s avoid=%s hits=%s/%s" %
+              (cid, rr.get("contraband"), rr.get("ok"), rr.get("failed"), rr.get("avoidChance"),
+               rr.get("avoidHits"), rr.get("avoidTrials")))
+        if rr.get("ok"):
+            hit = rr
+            break
+    RESULT["smuggle"] = {"tries": tries, "hit": hit}
+    step("收纳盒能装下小件违禁品", hit is not None, [t for t in tries])
+    if hit:
+        tags = hit.get("tagSmuggleable") or []
+        step("塞进去后自动带上 ARC_SMUGGLEABLE_TAG", "ARC_SMUGGLEABLE_TAG" in tags, tags)
+        step("违禁品判定成立", hit.get("contraband") is True, hit.get("contraband"))
+        step("确实处在伪装盒里", hit.get("hiddenInBox") is True, hit.get("hiddenInBox"))
+        step("免检概率已生效（>0）", (hit.get("avoidChance") or 0) > 0, hit.get("avoidChance"))
+        step("免检掷骰真的在跑（20 次取样不是 0 也不是 20）",
+             0 < (hit.get("avoidHits") or 0) < (hit.get("avoidTrials") or 0),
+             {"hits": hit.get("avoidHits"), "trials": hit.get("avoidTrials")})
+        live.wait(0.5)
+        probe("inspect arc_disc_case")
+        live.wait(0.8)
+        rec3 = shot("06c_disc_case_smuggle", frames=8)
+        RESULT["shot_case"] = rec3
+
+    probe("closeall")
+    live.wait(0.3)
+
+    # ---------------- 换周热销标签同步
+    print("[5] 换周：本周新作热销标签自动增删")
+    rel_before = probe("releaseinfo") or {}
+    day0 = rel_before.get("day")
+    hot0 = rel_before.get("hotTitle")
+    r0 = probe("release %d" % day0) or {}
+    discs0 = r0.get("discs") or []
+    hot_tagged_0 = [d.get("id") for d in discs0 if d.get("hotTag")]
+    print("    day=%s 热销=%s | 带热销词条的盘: %s" % (day0, hot0, json.dumps(hot_tagged_0, ensure_ascii=False)))
+
+    day1 = (day0 or 12) + 7          # 跨到下一周
+    r1 = probe("release %d" % day1) or {}
+    hot1 = r1.get("hotTitle")
+    discs1 = r1.get("discs") or []
+    hot_tagged_1 = [d.get("id") for d in discs1 if d.get("hotTag")]
+    print("    day=%s 热销=%s | 带热销词条的盘: %s" % (day1, hot1, json.dumps(hot_tagged_1, ensure_ascii=False)))
+    RESULT["release"] = {"day0": day0, "hot0": hot0, "tagged0": hot_tagged_0,
+                         "day1": day1, "hot1": hot1, "tagged1": hot_tagged_1,
+                         "discs1": [{"id": d.get("id"), "hot": d.get("hotTag"), "value": d.get("value")}
+                                    for d in discs1]}
+    step("本周新作换了人", hot1 != hot0, {"before": hot0, "after": hot1})
+    step("在库旧盘的热销词条被同步清除（不再有旧星号的盘）",
+         set(hot_tagged_1) != set(hot_tagged_0), {"before": hot_tagged_0, "after": hot_tagged_1})
+    step("新一周只有当前热销那一款带词条", len(hot_tagged_1) <= 1, hot_tagged_1)
+
+    # 把天数推回原来那一周，避免影响后续判定
+    probe("release %d" % (day0 or 12))
+
+    with open(os.path.join(HERE, "result_s6.json"), "w", encoding="utf-8") as fh:
+        json.dump(RESULT, fh, ensure_ascii=False, indent=1)
+    print("done")
+
+
+if __name__ == "__main__":
+    main()

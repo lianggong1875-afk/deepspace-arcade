@@ -1,0 +1,97 @@
+# -*- coding: utf-8 -*-
+"""刻录机物品图标（64x48 = 4x3 格）。
+
+做法：AI 出 1024 母版（科幻台式刻录机）→ 裁切 → 缩到 64x48，
+再手动压一下对比度并加描边，保证在背包里不糊。
+"""
+import os
+import sys
+from PIL import Image
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+sys.path.insert(0, HERE)
+from gen_art_helper import generate_fz_image
+
+OUT = os.path.join(HERE, "disc_art")
+os.makedirs(OUT, exist_ok=True)
+MODEL = "[按次计费-4X]gpt-image-2.6"
+
+PROMPT = ("a compact desktop disc burner machine, front slot loader half open with a disc tray out, "
+          "dark industrial sci-fi casing with vents and scratched metal panels, cyan status LEDs, "
+          "small screen, three-quarter view, isolated on plain flat white background, "
+          "crisp pixel art, 32-bit game item icon style, no text, no watermark")
+
+C_OUTLINE = (0x29, 0x22, 0x34, 255)
+TARGET_W, TARGET_H = 64, 48
+
+
+def remove_white_bg(im, tol=26):
+    im = im.convert("RGBA")
+    px = im.load()
+    w, h = im.size
+    from collections import deque
+    seen = bytearray(w * h)
+    q = deque()
+
+    def bg(x, y):
+        r, g, b, a = px[x, y]
+        return a > 0 and r >= 255 - tol and g >= 255 - tol and b >= 255 - tol
+
+    for x in range(w):
+        for y in (0, h - 1):
+            if bg(x, y) and not seen[y * w + x]:
+                seen[y * w + x] = 1; q.append((x, y))
+    for y in range(h):
+        for x in (0, w - 1):
+            if bg(x, y) and not seen[y * w + x]:
+                seen[y * w + x] = 1; q.append((x, y))
+    while q:
+        x, y = q.popleft()
+        px[x, y] = (255, 255, 255, 0)
+        for dx, dy in ((1, 0), (-1, 0), (0, 1), (0, -1)):
+            nx, ny = x + dx, y + dy
+            if 0 <= nx < w and 0 <= ny < h and not seen[ny * w + nx] and bg(nx, ny):
+                seen[ny * w + nx] = 1; q.append((nx, ny))
+    return im
+
+
+def main():
+    raw = os.path.join(OUT, "burner_raw.png")
+    if not os.path.exists(raw):
+        ep, n = generate_fz_image(PROMPT, raw, model=MODEL, size="1024x1024")
+        print("刻录机母版 via %s (%d bytes)" % (ep, n))
+    im = remove_white_bg(Image.open(raw))
+    bbox = im.getbbox()
+    if bbox:
+        im = im.crop(bbox)
+
+    # 等比缩到 64x48 内，居中
+    w, h = im.size
+    scale = min(TARGET_W / float(w), TARGET_H / float(h))
+    nw, nh = max(1, int(w * scale)), max(1, int(h * scale))
+    small = im.resize((nw, nh), Image.LANCZOS)
+    # 再降采样到像素感（LANCZOS 后轻微 posterize 让色块更整）
+    small = small.convert("RGBA")
+    canvas = Image.new("RGBA", (TARGET_W, TARGET_H), (0, 0, 0, 0))
+    canvas.paste(small, ((TARGET_W - nw) // 2, (TARGET_H - nh) // 2), small)
+
+    # 补一圈描边：把不透明像素的外沿染成 #292234，和现有物品统一
+    px = canvas.load()
+    edge = []
+    for y in range(TARGET_H):
+        for x in range(TARGET_W):
+            if px[x, y][3] == 0:
+                for dx, dy in ((1, 0), (-1, 0), (0, 1), (0, -1)):
+                    nx, ny = x + dx, y + dy
+                    if 0 <= nx < TARGET_W and 0 <= ny < TARGET_H and px[nx, ny][3] > 200:
+                        edge.append((x, y)); break
+    for (x, y) in edge:
+        px[x, y] = C_OUTLINE
+
+    canvas.save(os.path.join(OUT, "burner_64x48.png"))
+    canvas.resize((TARGET_W * 3, TARGET_H * 3), Image.NEAREST).save(os.path.join(OUT, "burner_64x48_x3.png"))
+    print("写出 burner_64x48.png (64x48 = 4x3 格)")
+
+
+if __name__ == "__main__":
+    main()

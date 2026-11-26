@@ -1,0 +1,335 @@
+{
+ "checks": [
+  {
+   "name": "gd_g_neon2077：形状占了 11/11 格，且每一格都被引擎判定为已挡住",
+   "ok": true,
+   "detail": [
+    {
+     "x": 9,
+     "y": 1,
+     "blocked": true
+    },
+    {
+     "x": 10,
+     "y": 1,
+     "blocked": true
+    },
+    {
+     "x": 9,
+     "y": 2,
+     "blocked": true
+    },
+    {
+     "x": 10,
+     "y": 2,
+     "blocked": true
+    }
+   ]
+  },
+  {
+   "name": "gd_g_neon2077：旁边空格放得下 1x1 探针（控制组）",
+   "ok": true,
+   "detail": [
+    {
+     "x": 11,
+     "y": 1,
+     "free": false
+    },
+    {
+     "x": 9,
+     "y": 3,
+     "free": true
+    },
+    {
+     "x": 12,
+     "y": 3,
+     "free": true
+    }
+   ]
+  },
+  {
+   "name": "gd_g_thatgame：形状占了 11/11 格，且每一格都被引擎判定为已挡住",
+   "ok": true,
+   "detail": [
+    {
+     "x": 11,
+     "y": 1,
+     "blocked": true
+    },
+    {
+     "x": 12,
+     "y": 1,
+     "blocked": true
+    },
+    {
+     "x": 11,
+     "y": 2,
+     "blocked": true
+    },
+    {
+     "x": 12,
+     "y": 2,
+     "blocked": true
+    }
+   ]
+  },
+  {
+   "name": "gd_g_thatgame：旁边空格放得下 1x1 探针（控制组）",
+   "ok": true,
+   "detail": [
+    {
+     "x": 13,
+     "y": 1,
+     "free": true
+    },
+    {
+     "x": 11,
+     "y": 3,
+     "free": true
+    },
+    {
+     "x": 14,
+     "y": 3,
+     "free": true
+    }
+   ]
+  },
+  {
+   "name": "gd_g_neon2077：绿色占格高亮铺满 4 格",
+   "ok": true,
+   "detail": [
+    "9,1",
+    "10,1",
+    "9,2",
+    "10,2"
+   ]
+  },
+  {
+   "name": "gd_g_thatgame：绿色占格高亮铺满 4 格",
+   "ok": true,
+   "detail": [
+    "11,1",
+    "12,1",
+    "11,2",
+    "12,2"
+   ]
+  },
+  {
+   "name": "切到竖放后形状 = 1x2 且两格全实心",
+   "ok": true,
+   "detail": {
+    "w": 1,
+    "h": 2,
+    "cells": "1/1"
+   }
+  },
+  {
+   "name": "竖放后物品仍留在背包里（没被挤掉）",
+   "ok": true,
+   "detail": true
+  },
+  {
+   "name": "竖放 1x2：两格都被挡住",
+   "ok": true,
+   "detail": [
+    {
+     "x": 9,
+     "y": 1,
+     "blocked": true
+    },
+    {
+     "x": 9,
+     "y": 2,
+     "blocked": true
+    }
+   ]
+  },
+  {
+   "name": "竖放高亮 = 2 格",
+   "ok": true,
+   "detail": [
+    "9,1",
+    "9,2"
+   ]
+  },
+  {
+   "name": "切回横放后形状 = 2x2 且四格全实心",
+   "ok": true,
+   "detail": {
+    "w": 2,
+    "h": 2,
+    "cells": "11/11"
+   }
+  },
+  {
+   "name": "切回横放后四格重新全部被挡住",
+   "ok": true,
+   "detail": [
+    {
+     "x": 9,
+     "y": 1,
+     "blocked": true
+    },
+    {
+     "x": 10,
+     "y": 1,
+     "blocked": true
+    },
+    {
+     "x": 9,
+     "y": 2,
+     "blocked": true
+    },
+    {
+     "x": 10,
+     "y": 2,
+     "blocked": true
+    }
+   ]
+  }
+ ],
+ "occ": {
+  "gd_g_neon2077": {
+   "ok": true,
+   "id": "gd_g_neon2077",
+   "shapeW": 2,
+   "shapeH": 2,
+   "cellsOfShape": "11/11",
+   "claimedCells": 4,
+   "blockedCells": 4,
+   "allClaimedBlocked": true,
+   "controlFree": 2,
+   "controlTotal": 3,
+   "cells": [
+    {
+     "x": 9,
+     "y": 1,
+     "blocked": true
+    },
+    {
+     "x": 10,
+     "y": 1,
+     "blocked": true
+    },
+    {
+     "x": 9,
+     "y": 2,
+     "blocked": true
+    },
+    {
+     "x": 10,
+     "y": 2,
+     "blocked": true
+    }
+   ],
+   "controls": [
+    {
+     "x": 11,
+     "y": 1,
+     "free": false
+    },
+    {
+     "x": 9,
+     "y": 3,
+     "free": true
+    },
+    {
+     "x": 12,
+     "y": 3,
+     "free": true
+    }
+   ]
+  },
+  "gd_g_thatgame": {
+   "ok": true,
+   "id": "gd_g_thatgame",
+   "shapeW": 2,
+   "shapeH": 2,
+   "cellsOfShape": "11/11",
+   "claimedCells": 4,
+   "blockedCells": 4,
+   "allClaimedBlocked": true,
+   "controlFree": 3,
+   "controlTotal": 3,
+   "cells": [
+    {
+     "x": 11,
+     "y": 1,
+     "blocked": true
+    },
+    {
+     "x": 12,
+     "y": 1,
+     "blocked": true
+    },
+    {
+     "x": 11,
+     "y": 2,
+     "blocked": true
+    },
+    {
+     "x": 12,
+     "y": 2,
+     "blocked": true
+    }
+   ],
+   "controls": [
+    {
+     "x": 13,
+     "y": 1,
+     "free": true
+    },
+    {
+     "x": 11,
+     "y": 3,
+     "free": true
+    },
+    {
+     "x": 14,
+     "y": 3,
+     "free": true
+    }
+   ]
+  }
+ },
+ "shot_v3_01": {
+  "name": "v3_01_disc_2x2_grid_fixed.png",
+  "path": "D:\\0TavernWeave\\probably-stolen\\shots\\arcade_v020_v3\\v3_01_disc_2x2_grid_fixed.png",
+  "width": 1920,
+  "height": 1080,
+  "bytes": 676496,
+  "probeWidth": 1920,
+  "probeHeight": 1080,
+  "nonBlackPermille": 1000,
+  "sprite": "client_shadow_small",
+  "line": null
+ },
+ "shot_v3_01b": {
+  "name": "v3_01b_disc_upright_1x2_grid.png",
+  "path": "D:\\0TavernWeave\\probably-stolen\\shots\\arcade_v020_v3\\v3_01b_disc_upright_1x2_grid.png",
+  "width": 1920,
+  "height": 1080,
+  "bytes": 676911,
+  "probeWidth": 1920,
+  "probeHeight": 1080,
+  "nonBlackPermille": 1000,
+  "sprite": "client_shadow_small",
+  "line": null
+ },
+ "shot_v3_01c": {
+  "name": "v3_01c_disc_flat_roundtrip_2x2.png",
+  "path": "D:\\0TavernWeave\\probably-stolen\\shots\\arcade_v020_v3\\v3_01c_disc_flat_roundtrip_2x2.png",
+  "width": 1920,
+  "height": 1080,
+  "bytes": 678248,
+  "probeWidth": 1920,
+  "probeHeight": 1080,
+  "nonBlackPermille": 1000,
+  "sprite": "client_shadow_small",
+  "line": null
+ },
+ "cleanup": {
+  "gd_g_neon2077": true,
+  "gd_g_thatgame": true
+ }
+}

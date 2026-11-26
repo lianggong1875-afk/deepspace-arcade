@@ -1,0 +1,183 @@
+# -*- coding: utf-8 -*-
+"""32x32（2x2 格）最终盘面：封面压缩 + 中心符号点缀。
+
+32px 放整张封面会糊成色块，所以：
+  · 封面取中心区域压缩，提供色彩与构图氛围（"海报缩小"的质感）；
+  · 中心再叠一个 4~6 像素的符号，保证 32px 下仍能分辨是哪款游戏。
+"""
+import math
+import os
+import sys
+from PIL import Image
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+sys.path.insert(0, HERE)
+from gen_disc_from_cover import COVER, OUT
+
+S = 32
+C_OUTLINE = (0x29, 0x22, 0x34, 255)
+C_DARK = (0x1A, 0x17, 0x22, 255)
+C_HI = (0xDD, 0xE4, 0xF0, 255)
+C_GOLD = (0xF0, 0xD0, 0x70, 255)
+C_WHITE = (0xFF, 0xF6, 0xD0, 255)
+C_GREEN = (0x6F, 0xE0, 0x6F, 255)
+C_RED = (0xD8, 0x4A, 0x4A, 255)
+C_CYAN = (0x5F, 0xE0, 0xE8, 255)
+C_ORANGE = (0xF0, 0x98, 0x40, 255)
+
+
+def put(px, x, y, c):
+    if 0 <= x < S and 0 <= y < S:
+        px[x, y] = c
+
+
+def base(name, zoom=0.82):
+    p = os.path.join(COVER, "%s_cover.png" % name)
+    im = Image.open(p).convert("RGBA")
+    w, h = im.size
+    side = int(min(w, h) * zoom)
+    x0, y0 = (w - side) // 2, (h - side) // 2
+    src = im.crop((x0, y0, x0 + side, y0 + side)).resize((S, S), Image.BOX)
+
+    out = Image.new("RGBA", (S, S), (0, 0, 0, 0))
+    px = out.load()
+    for y in range(S):
+        for x in range(S):
+            d = math.hypot(x + 0.5 - 16, y + 0.5 - 16)
+            if d > 15.2:
+                continue
+            if d >= 13.8:
+                px[x, y] = C_OUTLINE
+            elif d <= 2.2:
+                px[x, y] = C_DARK
+            elif d <= 3.1:
+                px[x, y] = C_OUTLINE
+
+    mask = Image.new("L", (S, S), 0)
+    mp = mask.load()
+    for y in range(S):
+        for x in range(S):
+            d = math.hypot(x + 0.5 - 16, y + 0.5 - 16)
+            if 3.2 < d < 13.7:
+                mp[x, y] = 255
+    out.paste(src, (0, 0), mask)
+
+    px = out.load()
+    for y in range(S):
+        for x in range(S):
+            d = math.hypot(x + 0.5 - 16, y + 0.5 - 16)
+            ang = math.atan2(y + 0.5 - 16, x + 0.5 - 16)
+            if 11.8 < d < 13.7 and -2.8 < ang < -2.1:
+                px[x, y] = C_HI
+    return out
+
+
+# ---------------- 中心符号（4~7px 区域，带深色描边保证可读） ----------------
+def sym_vi(px):
+    # "VI" 两笔：V + I
+    for i in range(4):
+        put(px, 12 + i // 2, 12 + i, C_OUTLINE); put(px, 13 + i // 2, 12 + i, C_ORANGE)
+    for i in range(4):
+        put(px, 16 - i // 2, 12 + i, C_OUTLINE); put(px, 15 - i // 2, 12 + i, C_ORANGE)
+    for i in range(4):
+        put(px, 18, 12 + i, C_OUTLINE); put(px, 19, 12 + i, C_OUTLINE)
+    for i in range(3):
+        put(px, 18, 13 + i, C_ORANGE); put(px, 19, 13 + i, C_ORANGE)
+
+
+def sym_ring(px):
+    for y in range(S):
+        for x in range(S):
+            dx, dy = x + 0.5 - 16, y + 0.5 - 16
+            d = math.hypot(dx, dy)
+            ang = math.atan2(dy, dx)
+            if 5.0 < d < 6.6 and not (-0.6 < ang < 0.15):
+                px[x, y] = C_OUTLINE
+    for y in range(S):
+        for x in range(S):
+            dx, dy = x + 0.5 - 16, y + 0.5 - 16
+            d = math.hypot(dx, dy)
+            ang = math.atan2(dy, dx)
+            if 5.2 < d < 6.2 and not (-0.6 < ang < 0.15):
+                px[x, y] = C_GOLD
+
+
+def sym_staff(px):
+    for i in range(8):
+        put(px, 12 + i, 20 - i, C_OUTLINE); put(px, 13 + i, 20 - i, C_GOLD)
+    put(px, 12, 20, C_RED); put(px, 19, 13, C_RED)
+
+
+def sym_bio(px):
+    cx = cy = 16.0
+    for k in range(3):
+        a = -math.pi / 2 + k * 2 * math.pi / 3
+        for t in range(2, 6):
+            x = int(round(cx + math.cos(a) * t)); y = int(round(cy + math.sin(a) * t))
+            put(px, x, y, C_OUTLINE)
+    for k in range(3):
+        a = -math.pi / 2 + k * 2 * math.pi / 3
+        for t in range(2, 5):
+            x = int(round(cx + math.cos(a) * t)); y = int(round(cy + math.sin(a) * t))
+            put(px, x, y, C_GREEN)
+
+
+def sym_skull(px):
+    for y in range(13, 18):
+        for x in range(13, 20):
+            px[x, y] = C_OUTLINE
+    for y in range(14, 17):
+        for x in range(14, 19):
+            px[x, y] = C_WHITE
+    put(px, 15, 15, C_OUTLINE); put(px, 17, 15, C_OUTLINE)
+
+
+def sym_block(px):
+    for i in range(4):
+        put(px, 13 + i, 18, C_OUTLINE)
+    for y in range(15, 19):
+        for x in range(13, 20):
+            px[x, y] = C_OUTLINE if (y == 15 or x == 13 or x == 19) else C_GREEN
+    for x in range(14, 19, 2):
+        put(px, x, 17, (0x4A, 0x7A, 0x3A, 255))
+
+
+def sym_neon(px):
+    for i in range(6):
+        put(px, 12 + i, 19 - i, C_OUTLINE); put(px, 13 + i, 20 - i, (0xC6, 0x4B, 0xD8, 255))
+    for i in range(5):
+        put(px, 15 + i, 20 - i, C_CYAN)
+
+
+def sym_star(px):
+    for dx, dy in ((-1, -1), (1, -1), (0, 2)):
+        put(px, 16 + dx, 15 + dy, C_OUTLINE)
+    for dx, dy in ((0, 0), (1, 0), (0, 1), (1, 1), (0, -1), (-1, 0), (1, 1), (0, 2)):
+        put(px, 16 + dx, 15 + dy, C_WHITE)
+
+
+GAMES = {
+    "thatgame": ("那个游戏 VI", sym_vi),
+    "brokenring": ("碎环", sym_ring),
+    "blackape": ("黑猿：斗战", sym_staff),
+    "biohazard": ("活体危机：安魂", sym_bio),
+    "wasteland": ("荒野之地 4", sym_skull),
+    "blockcraft": ("方块工坊", sym_block),
+    "neon2077": ("霓虹 2077", sym_neon),
+    "starfield": ("深空：星野", sym_star),
+}
+
+
+def main(only=None):
+    for name, (zh, sym) in GAMES.items():
+        if only and name != only:
+            continue
+        im = base(name)
+        sym(im.load())
+        im.save(os.path.join(OUT, "final_%s.png" % name))
+        im.resize((128, 128), Image.NEAREST).save(os.path.join(OUT, "final_%s_128.png" % name))
+        print("写出 final_%s.png  (%s)" % (name, zh))
+
+
+if __name__ == "__main__":
+    main(sys.argv[1] if len(sys.argv) > 1 else None)
