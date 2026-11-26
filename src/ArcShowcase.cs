@@ -164,13 +164,26 @@ namespace DeepSpaceArcade
             return ArcClients.IsRegistered(id) ? id : null;
         }
 
-        /// <summary>普通类型估价时剔除已归专类的本模组商品，避免虚抬原版 MATERIAL/LUXURY 档位。</summary>
+        /// <summary>计算专类展柜总货值，或普通类型估价时剔除已归专类的本模组商品，避免虚抬原版 MATERIAL/LUXURY 档位。</summary>
         internal static bool TryTrimTypeTotalValue(string type, out int total)
         {
             total = 0;
-            if (type == TypeGame || type == TypeHardware) return false;
             List<GameItem> items = ShowcaseItems();
             if (items == null || items.Count == 0) return false;
+
+            if (type == TypeGame || type == TypeHardware)
+            {
+                ArcadeKind targetKind = type == TypeGame ? ArcadeKind.Game : ArcadeKind.Hardware;
+                int arcSum = 0;
+                for (int i = 0; i < items.Count; i++)
+                {
+                    GameItem item = items[i];
+                    if (item != null && KindOf(item) == targetKind)
+                        arcSum += (int)item.GetCurrentValue(false, true, true, false, 0L);
+                }
+                total = arcSum;
+                return true;
+            }
 
             bool trimmed = false;
             int sum = 0;
