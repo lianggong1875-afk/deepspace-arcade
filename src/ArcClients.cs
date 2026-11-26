@@ -171,7 +171,7 @@ namespace DeepSpaceArcade
         }
 
         /// <summary>
-        /// 收尾：先让原作按身份把该挂的挂好，再把电玩这一档**并**进识破判定。
+        /// 收尾：先让原作按身份把该挂的挂好，再把电玩这一档**并**进识破判定，最后换掉路人口吻的台词。
         ///
         /// 必须先 `CompleteClientCreation()`（默认 `IgnoreExposeFunc: false`）：
         /// 它负责 `noAcceptingContraband` 那套禁收计算，跳过它禁收就是空的。
@@ -182,12 +182,45 @@ namespace DeepSpaceArcade
             try
             {
                 c.AddBasicDialog();
+                InstallDealLine(c);        // 必须在 CompleteClientCreation 之前
                 c.CompleteClientCreation();
+                InstallLeaveLine(c);       // 收场语随后覆盖，不参与 startAction 组合
                 vanilla = c.canClientExposeFeature;
             }
             catch (Exception e) { ArcLog.Error("CompleteClientCreation failed for " + c.identifier, e); }
             // 保留原作那一档（原版货的眼力），叠加电玩这一档
             c.canClientExposeFeature = ArcNpcTraits.Wrap(vanilla, eye);
+        }
+
+        /// <summary>
+        /// 成交那句换成本店口吻。
+        ///
+        /// 必须在 `CompleteClientCreation` **之前**装：原版会把
+        /// `() =&gt; OnDealAccepted(acceptDealDialogue)` 组合到 `acceptDealDialogue.startAction` 上，
+        /// 晚装这段组合就不会发生，成交后的收尾（业务做完补播 allDoneDialogue）整个断掉。
+        /// 不装则玩家成交时冒出来的是原版路人那套通用台词。
+        /// </summary>
+        private static void InstallDealLine(StoreClient c)
+        {
+            string deal = ArcClientLines.Deal(c.identifier);
+            if (string.IsNullOrEmpty(deal)) return;
+            c.acceptDealDialogue = new Dialogue().SetText(c.displayName, deal);
+            c.acceptDealDialoguePlayed = false;
+        }
+
+        /// <summary>
+        /// 收场那句只在"业务全做完"时才该说 —— 原版正是这时才播 `allDoneDialogue`
+        /// （`OnDealAccepted` 判断 `IsClientBusinessDone`）。默认那句是原版路人通用台词，
+        /// 这里换成这位来客自己的收场语，并补上"说完就走"的 EndAction 和 2.4 秒留白。
+        /// </summary>
+        private static void InstallLeaveLine(StoreClient c)
+        {
+            string leave = ArcClientLines.Leave(c.identifier);
+            Dialogue done = new Dialogue();
+            if (!string.IsNullOrEmpty(leave)) done.SetText(c.displayName, leave);
+            done.SetEndAction(() => ArcHost.DismissCurrentClient(false));
+            done.endActionDelay = ArcHost.LingerSeconds;
+            c.allDoneDialogue = done;
         }
 
         /// <summary>指定立绘；没注册成功就随机，再不行退回原版散客。</summary>
@@ -235,7 +268,8 @@ namespace DeepSpaceArcade
                 // premiumBuy 是原版"买家溢价收购"标记
                 c.clientItemFeatureBuying.Add("premiumBuy");
             }
-            d.NextDialogue().SetText(c.displayName, ArcClientLines.Leave(IdGamer)).SetEndAction(() => { });
+            // 收场语不挂在这里：AddBasicDialog 的 allDoneDialogue 已经换成他自己的那句，
+            // 只会在"业务全做完"时才播（Seal → InstallLeaveLine）。
 
             c.clientBuyingTagList.Add(ArcDiscs.TagDisc);
             c.clientBuyingTagList.Add(ArcHardware.TagConsole);
@@ -252,9 +286,7 @@ namespace DeepSpaceArcade
                         ArcNpcTraits.Eye.Basic,
                         120 + RNG.GetRandomInt(0, 80) + StoreStation.GetDayCounter() * 2);
 
-            Say(c).NextDialogue()
-                  .SetText(c.displayName, ArcClientLines.Leave(IdStocker))
-                  .SetEndAction(() => { });
+            Say(c);
 
             c.clientBuyingTagList.Add(ArcDiscs.TagDisc);
             Seal(c, ArcNpcTraits.Eye.Basic);
@@ -273,9 +305,7 @@ namespace DeepSpaceArcade
                         ArcNpcTraits.Eye.Blunt,
                         260 + RNG.GetRandomInt(0, 180) + StoreStation.GetDayCounter() * 2);
 
-            Say(c).NextDialogue()
-                  .SetText(c.displayName, ArcClientLines.Leave(IdTourist))
-                  .SetEndAction(() => { });
+            Say(c);
 
             c.clientBuyingTagList.Add(ArcDiscs.TagDisc);
             c.clientBuyingTagList.Add(ArcHardware.TagConsole);
@@ -295,9 +325,7 @@ namespace DeepSpaceArcade
                         ArcNpcTraits.Eye.Trained,
                         620 + RNG.GetRandomInt(0, 300) + StoreStation.GetDayCounter() * 2);
 
-            Say(c).NextDialogue()
-                  .SetText(c.displayName, ArcClientLines.Leave(IdCollector))
-                  .SetEndAction(() => { });
+            Say(c);
 
             c.clientBuyingTagList.Add(ArcDiscs.TagDisc);
             // 只收正版：原作 IsClientRefusingItem 的第一道逐件否决
@@ -316,9 +344,7 @@ namespace DeepSpaceArcade
                         ArcNpcTraits.Eye.Sharp,
                         300 + RNG.GetRandomInt(0, 160) + StoreStation.GetDayCounter() * 3);
 
-            Say(c).NextDialogue()
-                  .SetText(c.displayName, ArcClientLines.Leave(IdEsportsKid))
-                  .SetEndAction(() => { });
+            Say(c);
 
             c.clientBuyingTagList.Add(ArcHardware.TagGpu);
             c.clientBuyingTagList.Add(ArcHardware.TagRam);
@@ -336,9 +362,7 @@ namespace DeepSpaceArcade
                         ArcNpcTraits.Eye.Sharp,
                         320 + RNG.GetRandomInt(0, 200) + StoreStation.GetDayCounter() * 4);
 
-            Say(c).NextDialogue()
-                  .SetText(c.displayName, ArcClientLines.Leave(IdHardwareNerd))
-                  .SetEndAction(() => { });
+            Say(c);
 
             c.clientBuyingTagList.Add(ArcHardware.TagGpu);
             c.clientBuyingTagList.Add(ArcHardware.TagRam);
@@ -367,7 +391,7 @@ namespace DeepSpaceArcade
                         ArcNpcTraits.Eye.Blunt,
                         750 + RNG.GetRandomInt(0, 250) + StoreStation.GetDayCounter());
 
-            Say(c).SetEndAction(() => { });
+            Say(c);
 
             // 刻意留空：任何一条宽泛标签都会整体绕开下面的正版谓词
             c.clientBuyingTagList.Clear();
@@ -394,9 +418,8 @@ namespace DeepSpaceArcade
                          StoreClientFactionSetup.InitLowerLevelCitizen,
                          ArcNpcTraits.Eye.Sharp, -12);
 
-            Say(c).NextDialogue()
-                  .SetText(c.displayName, ArcClientLines.Leave(IdDiscSeller))
-                  .SetEndAction(() => StockDiscs(45, 2, 3));
+            // 开场白说完就把货摆上柜台（收场语交给 allDoneDialogue，只在业务做完时说）
+            Say(c).SetEndAction(() => StockDiscs(45, 2, 3));
 
             Seal(c, ArcNpcTraits.Eye.Sharp);
             return c;
@@ -410,9 +433,7 @@ namespace DeepSpaceArcade
                          StoreClientFactionSetup.InitUpperLevelCitizen,
                          ArcNpcTraits.Eye.Trained, -8);
 
-            Say(c).NextDialogue()
-                  .SetText(c.displayName, ArcClientLines.Leave(IdDistributor))
-                  .SetEndAction(() => StockDiscs(100, 2, 2));
+            Say(c).SetEndAction(() => StockDiscs(100, 2, 2));
 
             Seal(c, ArcNpcTraits.Eye.Trained);
             return c;
@@ -426,9 +447,7 @@ namespace DeepSpaceArcade
                          StoreClientFactionSetup.InitBlackMarket,
                          ArcNpcTraits.Eye.Sharp, -18);
 
-            Say(c).NextDialogue()
-                  .SetText(c.displayName, ArcClientLines.Leave(IdBlackmarket))
-                  .SetEndAction(() => StockDiscs(22, 3, 4));
+            Say(c).SetEndAction(() => StockDiscs(22, 3, 4));
 
             Seal(c, ArcNpcTraits.Eye.Sharp);
             return c;
@@ -442,9 +461,7 @@ namespace DeepSpaceArcade
                          StoreClientFactionSetup.InitWorker,
                          ArcNpcTraits.Eye.Sharp, -15);
 
-            Say(c).NextDialogue()
-                  .SetText(c.displayName, ArcClientLines.Leave(IdHwSeller))
-                  .SetEndAction(() => StockHardware());
+            Say(c).SetEndAction(() => StockHardware());
 
             Seal(c, ArcNpcTraits.Eye.Sharp);
             return c;

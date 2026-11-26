@@ -26,6 +26,21 @@ namespace DeepSpaceArcade
             return StoreStation.Instance != null ? StoreStation.Instance.dayCounter : fallback;
         }
 
+        /// <summary>
+        /// 来客说完最后一句到真正离场的留白。
+        /// 原版 Dialogue.endActionDelay 默认 1.1 秒 —— 玩家刚读完"那我下次再来"人就没了，
+        /// 收场语跟没说过一样。这里拉到 2.4 秒，够看清也够读完。
+        /// </summary>
+        internal const float LingerSeconds = 2.4f;
+
+        /// <summary>安全遣散当前柜台来客。</summary>
+        internal static void DismissCurrentClient(bool callNextWhenPossible = false)
+        {
+            PlayerStore store = Store;
+            if (store == null) return;
+            store.DismissCurrentClient(callNextWhenPossible: callNextWhenPossible);
+        }
+
         /// <summary>检测 Unity 假 null（C# 引用仍在但原生对象已 Destroy）。</summary>
         internal static bool IsDestroyedUnity(object obj)
         {

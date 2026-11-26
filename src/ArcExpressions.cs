@@ -139,6 +139,9 @@ namespace DeepSpaceArcade
 
                     // 玩家点「打发」离开：这一刻才决定说哪句、换哪张脸
                     if (c.allDoneDialogue == null) c.allDoneDialogue = new Dialogue();
+                    // 原版 endActionDelay 默认 1.1 秒：玩家刚读完那句收场语人就消失了。
+                    // 这里跟着电玩这一档统一留白（ArcHost.LingerSeconds）。
+                    c.allDoneDialogue.endActionDelay = ArcHost.LingerSeconds;
                     c.allDoneDialogue.SetStartAction((Action)(() =>
                     {
                         try
