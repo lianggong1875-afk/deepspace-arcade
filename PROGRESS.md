@@ -8,6 +8,7 @@
 | | 版本 | DLL SHA-256 | 状态 |
 | --- | --- | --- | --- |
 | **最新开发版** | `build\latest`（45 源文件，0 Transpiler） | `081B7069042E68B48BCFE058549C788E26C034BCA4EDD9F847C35982D7782736` | 0 警告 0 错误；`appraisal`(142) + `texts`(28) 全绿 |
+| **最新零能力发布包** | `build\release-pkg\DeepSpaceArcade`（172 文件，含 `preview.png`） | `80207C47C4DD4604B541AEDB1094357C7A15DE600202EBA80D4BCBC704335521` | `New-ReleasePackage.ps1 -Mod Arcade` 校验 `Refused: False`、`<Capabilities />`、封面 `1280×720`（747.9 KB） |
 | **最新零能力公开版（已装机）** | `build\public`（`-PublicRelease`，已同步至游戏目录） | `80207C47C4DD4604B541AEDB1094357C7A15DE600202EBA80D4BCBC704335521` | 0 警告 0 错误；`ModScanner` 校验 `Refused: False`、空能力；Slot 1 双模组共存实测通过 |
 
 宿主 `Assembly-CSharp.dll`：`725CB999D019DFF1FF31BED353C7F9BB8D81A7605A15DE1F80F5A3A6CF7B1D05`
@@ -44,7 +45,7 @@
    - 暗市情报贩子付 50 信用点对话；
    - 盗版累计 40 张后的律师函与裁决保释（1500 保释 vs 拒付逮捕）交互选项。
 2. **正式出货发布**：
-   - 使用 `.\工具库\build\New-ArcadeReleasePackage.ps1` 生成零能力干净发布包（含 `<Capabilities/>`、DLL、`Textures\`、`Books\`）→ 最终人验与授权上传 Steam 工坊。
+   - 已通过 `.\工具库\build\New-ReleasePackage.ps1 -Mod Arcade` 生成零能力工坊上传目录 `build\release-pkg\DeepSpaceArcade`（含自闭合 `<Capabilities />`、`preview.png`、DLL、`Textures\`、`Books\`）及 [工坊介绍](docs/workshop-desc.txt) / [更新说明](docs/workshop-note.txt)，待最终人验与授权上传 Steam 工坊。
 
 ## 3. 常用命令与工具位置
 
@@ -53,7 +54,7 @@
 .\工具库\build\Build-Mod.ps1 -Mod Arcade                       # 编译开发版（build\latest）
 .\工具库\build\Build-Mod.ps1 -Mod Arcade -PublicRelease -Scan  # 编译零能力公开版并跑 ModScanner 校验
 .\工具库\build\Build-Mod.ps1 -Mod Arcade -PublicRelease -Install # 编译并同步安装（DLL/Textures/Books/manifest）
-.\工具库\build\New-ArcadeReleasePackage.ps1                    # 一键组装零能力正式发布包
+.\工具库\build\New-ReleasePackage.ps1 -Mod All                 # 一键组装双模组零能力工坊发布包
 ```
 
 - 长期工具：[工具库\README.md](../工具库/README.md) ｜ 经验库：[共享开发\模组制作经验库\README.md](../共享开发/模组制作经验库/README.md) ｜ 临时缓存：`缓存文件夹\`（`save-backup-20261126-0640` 禁止删除）。
@@ -63,6 +64,7 @@
 
 | 阶段 | 摘要 |
 | --- | --- |
+| 078 | **工坊封面制作与双模组零能力封装验收**：制作《深空电玩》1280×720（747.9 KB）赛博像素工作台 + 银狼 + 11 件核心道具封面 `preview.png`，撰写 UTF-8 无 BOM 工坊简介 [workshop-desc.txt](docs/workshop-desc.txt) 与更新说明 [workshop-note.txt](docs/workshop-note.txt)；升级统一封装脚本 `New-ReleasePackage.ps1`（与 `Test-ArcadeLoaderScan.ps1` / `ArcadeLoaderScanProbe.cs`），打包出 `build\release-pkg\DeepSpaceArcade`（172 文件，`<Capabilities />`）并通过 `ModScanner` 零能力扫描、扩展名白名单与 `Run-Regression.ps1` 全绿校验。 |
 | 077 | **蒸馏 Better Newspapers 并实装 5 张《深空电玩》报纸事件配图**：反编译 `NewspaperIllustrations.dll`（工坊 `3839534065`）提炼其 9 色泛黄油墨色板（`#383631`~`#F6F2CF`）+ 2×2 拜耳半色调网点 + 40×40 九宫格磨损相框；生成并转换 5 张 512×512 配图（`arc_news_weekly` / `arc_news_pga` / `arc_news_glut` / `arc_news_leak` / `arc_news_release`）及 `arc_news_frame.png`；新增零能力 `ArcNewspaperArt.cs`（`[HarmonyAfter("mod.local.newspaper.illustrations")]` + `layout1..4Elements` 遍历 + 避让页脚与「柜台笑谈」等栏目），Slot 1 真机开启 Better Newspapers 实测截图零遮挡通过；沉淀 `newsprint-tone.py`、`gen_fz_art.py`、`NewspaperArtHelper.cs`、经验库 16 号及 `probably-stolen-moddev` 技能。 |
 | 076 | **清理历史归档并完成 Slot 1 全链路真机实测与截图核验**：将 §6–§17 及 `031–073` 历史流水归档至 [HISTORY-031-074.md](archive/progress/HISTORY-031-074.md)，删除已作废的买家半身像/盗版痕迹两项过期代办；修复真机发现的 `ArcShowcase.TryTrimTypeTotalValue` 专类计价归零缺陷（`gameVal=220`/`hwVal=420` 恢复正常）；Slot 1 真机逐项实测并截图验收通过：放大镜兼容浮窗与自检面板、标签打印机行名与下拉框、NPC 立绘（`dnpc_buyer_03`）与对峙弹窗、翻新整备、概率维修、展柜派客、盗版查扣台账、`cartelSec` 没收、第 13→14 天跨夜刻录出盘与正式发售新闻。 |
 | 075 | **对齐 Vanilla Machine Animations 重构刻录机动画与修复市场补丁**：反编译蒸馏 `Vanilla Machine Animations`（`3839773708`），将散图合并为 8 列雪碧图 `arc_burner_running__frames.png`（384×48），重构 `ArcBurnerAnim` 走 `ValidateSelectLocked` + 零存档污染 `Image.sprite` 替换 + `MachineHelper.CanPower` 实时供电判定（彻底修好放电池不生效/拔电池不停）；查证同款机器估价差异源自原版子物品价值累加（780 基础 + 电池/芯片/盘）；修复 `ArcMarketEventFeaturePatch` 目标方法错误；沉淀 `pack-spritesheet.py`、`SpriteSheetMachineAnim.cs`、经验库 15 号及 `probably-stolen-moddev` 技能。 |
