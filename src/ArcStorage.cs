@@ -333,8 +333,7 @@ namespace DeepSpaceArcade
             {
                 if (gameItem == null) return true;
                 bool avoided = ArcDisguise.AvoidsInspection(gameItem);
-                try { ArcPiracyBridge.OnInspectItemVisited(gameItem, avoided); }
-                catch (Exception e) { ArcLog.Error("piracy visit notify failed", e); }
+                ArcPiracy.OnInspectItemVisited(gameItem, avoided);
                 if (!avoided) return true;
                 ArcLog.Info("disguise box hid an item from inspection");
                 return false;   // 跳过原判定，视为没查出

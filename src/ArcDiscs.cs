@@ -232,15 +232,11 @@ namespace DeepSpaceArcade
             // 展柜「游戏」专类的物品侧标识：只打**私有标签**，绝不 SetGameItemType ——
             // 物品类型仍是原版 LUXURY_ITEM，所以 tooltip 不会去查 type_arc_game_goods 而刷蓝字。
             // 玩家可见的「[游戏]」由 ArcShowcase 挂在 CommonTooltipHelper.CreateItemTypeTooltip 上的窄补丁追加。
-            item.EnableTag(ArcShowcasePolicy.TagGameGoods);
-            // 「奢侈品」= 盒装娱乐商品。原版 IsRefusingLuxuryItem 只在"买水"客户身上生效
-            // （clientBuyingTagList 必须含 WATER），电玩买家与银狼都不买水 → 零副作用。
+            item.EnableTag(ArcShowcase.TagGameGoods);
             ArcTypes.Set(item, ArcTypes.LuxuryItem);
-            try { InspectableHelper.InitInspectableItem(item); } catch { }
-            // 这张盗版盘做得有多像（正版不看这个）。最大的一档等于没有官方标的正版，
-            // 放大镜下也只剩内圈序列号一处露怯。
+            InspectableHelper.InitInspectableItem(item);
             int quality = genuine ? 5 : RollPirateQuality();
-            try { item.ModifyTag("ARC_DISC_QUALITY", (TagState qs) => qs.Enable().SetInt(quality)); } catch { }
+            item.ModifyTag("ARC_DISC_QUALITY", (TagState qs) => qs.Enable().SetInt(quality));
             // 放大镜检视用的随机检查点：正版全干净，盗版按质量决定缺陷数
             ArcInspect.AssignChecks(item, genuine, quality);
             // 右键「切换」：横放 2x2 ↔ 竖放 1x2

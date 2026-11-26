@@ -494,15 +494,10 @@ namespace DeepSpaceArcade
             // 物品类型保持不变，player 可见的「[硬件]」由 ArcShowcase 的 tooltip 窄补丁追加。
             if (p.Kind == "gpu" || p.Kind == "ram")
             {
-                item.EnableTag(ArcShowcasePolicy.TagHardwareGoods);
+                item.EnableTag(ArcShowcase.TagHardwareGoods);
             }
-            // 「材料」= 原版对电子元件的归类（common_electronic / rare_electronic /
-            // hypertech_electronic 全在 MaterialDirectory 里挂 MATERIAL）。
-            // 刻意**不用** MACHINE / MODULE / NODE：那三个会让 PlayerStore.OnItemBought
-            // 把显卡内存算进 machineryBoughtCount 与机械成就，还会被冰箱/工具箱/模块仓
-            // 当成机器处理 —— 都会污染原版统计与容器逻辑。
             ArcTypes.Set(item, ArcTypes.Material);
-            try { InspectableHelper.InitInspectableItem(item); } catch { }
+            InspectableHelper.InitInspectableItem(item);
 
             item.AddItemFeature(ConditionFeature(refurbished));
             // 放大镜检视：全新件五项全干净；翻新件只在本型号的合法部位里抽 1~3 处。

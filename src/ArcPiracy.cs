@@ -1,812 +1,458 @@
 using System;
 using System.Collections.Generic;
+using HarmonyLib;
 
 namespace DeepSpaceArcade
 {
     /// <summary>
-    /// 第四批总调度（012 修订）：查获 → 累计 → 立案 → 律师函 → 裁决 → **每存档一次**的保释／原版逮捕。
+    /// 盗版查获、累计罚没、律师函与治安裁决（含每存档一次 1500 信用点保释）。
     ///
-    /// 分工：
-    ///   · <see cref="ArcPiracyBridge"/> 只负责"这一次真实检查到底实扣了哪些盘"（窄证据桥，只读宿主）；
-    ///   · <see cref="ArcPiracyState"/> 只负责台账落在宿主持久化的私有键里；
-    ///   · <see cref="ArcPiracyPolicy"/> 是纯数值/纯日程/纯闸门/纯状态机（离线可跑）；
-    ///   · 这个文件负责把它们串起来，并对宿主做**唯一**几次有副作用的事：AddClient、PayMoney、
-    ///     ExecuteGameOver、StoreUIManager.Notify —— 每一次都带实际回执校验。
-    ///
-    /// 012 的三条关键改动：
-    ///   1. **附加罚款的受理点搬到真实处置边界**：真正非终局检查处置完就整笔收，不必等到 40 张、
-    ///      也不必等裁决到场。混合 HIGH 必须等原版 <c>SecurityDialogInspectionFine(int)</c> 那笔
-    ///      被确认实扣（同世界/同店/同来客实例）；重罪待决、未缴、已终局一律不扣。
-    ///   2. **保释每存档一次**：机会记在台账头部，压缩与读档都不刷新；绑定世界、案号与这次裁决的来客实例，
-    ///      提交有重入锁，已实际付款不因读回/UI 异常再次扣款。
-    ///   3. **拒付只认有效实际选择**：只有这一次裁决真的摆到玩家面前且是同一个来客实例，才走一次
-    ///      原版 <c>ExecuteGameOver("arrest")</c>；加载、旧按钮、中断都不执行。
-    ///
-    /// 刻意不做的事：
-    ///   · 不写 <c>secData</c>、不动 <c>SEC_GRACE</c>、不碰原版通缉链与声望/统计；
-    ///   · 不重扫库存补名单、不另掷幸运、不把 LOW 提级、不改 IsTag / GetGameItemType / tooltip / 报价；
-    ///   · 不另造副档、不强制写盘：账跟原生存档走（宿主跳过写盘时只记"内存已变、未落盘"）。
+    /// 规则：
+    ///   · 旁听原版 ContrabandHelper.StartInspection / DisposeContraband（排除假督察 wanted9、伪装盒放过、失窃件与锁定件）；
+    ///   · 查获盗版盘时当场没收并计附加罚款（1× unitValue），非逮捕/幸运放过路径下结算罚款；
+    ///   · 累计查获达到 watermark + 40 份时立案：次日派发行商代理律师送函，送达次日派治安裁决官送达裁决；
+    ///   · 每个存档仅有 1 次保释机会（1500 信用点）；拒付或机会已用尽则走原版逮捕结局；
+    ///   · 台账以简单键值对存在 PlayerStore.itemDisplayNameCache["__arcade_piracy__"]，不改原版存档结构。
     /// </summary>
     internal static class ArcPiracy
     {
-        /// <summary>这次裁决摆到玩家面前的会话：绑世界、案号与**实际来客实例**，加载后立即作废。</summary>
-        private sealed class VerdictSession
-        {
-            internal int ProcId;
-            internal StoreClientInstance Client;
-            internal string World;
-            internal bool OptionsShown;
-        }
+        internal const string LedgerKey = "__arcade_piracy__";
+        internal const string IdLetterCourier = "arc_piracy_courier";
+        internal const string IdJudge = "arc_piracy_judge";
+        private const string FakeInspectorId = "wanted9";
 
-        /// <summary>等原版 HIGH 罚款真的扣到的那笔期待（同世界/同店/同来客实例/同金额）。</summary>
-        private sealed class PendingVanillaFine
+        internal const int CaseThresholdDiscs = 40;
+        internal const int BailCost = 1500;
+
+        // 文案定稿
+        internal const string SeizureNotice = "这些盘不在发行登记里。查扣的货和应缴款都在单子上。";
+        internal const string ReceiptBody = "本次查扣的光盘已移交保管。缴款状态以本单登记为准。";
+        internal const string LetterTitle = "关于未获授权发行的正式通知";
+        internal const string LetterBody =
+            "本所代表相关发行商发函。治安部门已移交该店的多次查扣记录。本所已要求将相关记录一并提交裁决。"
+            + "请保留各次查扣凭单；本函不受理缴款。";
+        internal const string LetterCourierName = "发行商代理律师";
+        internal const string VerdictOpen = "发行商的材料和你店里的查扣记录都在案。我来送达裁决。";
+        internal const string VerdictBailNote = "你可以在这里办保释。款项到账，我才能放你回店。";
+        internal const string OptionPayBail = "缴纳保释金";
+        internal const string OptionRefuse = "不缴纳";
+        internal const string JudgeName = "治安裁决官";
+        internal const string BailPaidLine = "款项已入账。你可以回店，查扣记录仍然保留。";
+        internal const string RefusalLine = "这次不能办理保释。我现在执行裁决。";
+
+        private enum Stage { None = 0, LetterPending = 1, VerdictPending = 2, DecisionPending = 3 }
+
+        private sealed class Ledger
         {
-            internal string World;
-            internal PlayerStore Store;
-            internal StoreClientInstance Client;
-            internal int Amount;
-            internal int Seq;
-            internal int Day;
+            internal string World = "";
+            internal int TotalSeized;
+            internal int Watermark;
+            internal int OutstandingFine;
+            internal bool BailUsed;
+            internal Stage CaseStage = Stage.None;
+            internal int LetterDueDay = -1;
+            internal int VerdictDueDay = -1;
         }
 
         private static bool _hooked;
-
-        /// <summary>原版已经进了终局（逮捕等）。原版重罪终局优先，此后的电玩结算一律让路。</summary>
         private static bool _vanillaTerminal;
-        /// <summary>本进程内我们已经执行过一次裁决终局（至多一次）。</summary>
         private static bool _arrestExecuted;
-        /// <summary>保释提交的再入锁：同一笔提交重入不补扣。</summary>
-        private static bool _bailSubmitting;
-        /// <summary>附加罚款结算的再入锁（我们自己的 PayMoney 会再次进宿主）。</summary>
-        private static bool _settling;
-        /// <summary>标记"这次 PayMoney 是本模组自己发的"，避免把自己的付款误认成原版 HIGH 的实付。</summary>
-        private static bool _selfPay;
-        /// <summary>我们自己调 ExecuteGameOver 时置位，用来把自己那次和原版终局区分开。</summary>
-        private static bool _selfTerminal;
 
-        private static VerdictSession _verdict;
-        private static PendingVanillaFine _pendingVanilla;
+        private static bool _inInspection;
+        private static bool _luckSaved;
+        private static bool _vanillaArrestPath;
+        private static readonly List<GameItem> _visitedPirateDiscs = new List<GameItem>();
 
-        internal static bool VanillaTerminal { get { return _vanillaTerminal; } }
-        internal static bool SelfPaying { get { return _selfPay; } }
-        /// <summary>现在有没有"等原版 HIGH 实付"的期待（没有就完全不必参与 PayMoney 的核账）。</summary>
-        internal static bool AwaitingVanillaFine { get { return _pendingVanilla != null; } }
-
-        // ================================================================ 注册 / 复位
         internal static void Register()
         {
             if (_hooked) return;
-            try
-            {
-                ArcPiracyClients.Register();
-                // 换档/读档：只复位进程内这些一次性开关，台账本身跟着存档走（不在这里清）
-                ModHook.OnGameLoadedNormal += OnGameLoaded;
-                // 每天生成来客的时机：排律师函/裁决（只是排队，不算送达）
-                ModHook.OnGenerateCustomerLate += OnDailyTick;
-                _hooked = true;
-                ArcLog.Info("piracy registered: threshold=" + ArcPiracyPolicy.CaseThresholdDiscs
-                            + " discs, bail=" + ArcPiracyPolicy.BailCost + " (once per save)"
-                            + ", letter+" + ArcPiracyPolicy.LetterDelayDays + "d, verdict+"
-                            + ArcPiracyPolicy.VerdictDelayDays + "d");
-            }
-            catch (Exception e) { ArcLog.Error("piracy register failed", e); }
+            StoreClientListDict.storeClientDict[IdLetterCourier] = CreateLetterCourier;
+            StoreClientListDict.storeClientDict[IdJudge] = CreateJudge;
+            ModHook.OnGameLoadedNormal += ResetRuntime;
+            ModHook.OnGenerateCustomerLate += OnDailyTick;
+            _hooked = true;
         }
 
-        private static void OnGameLoaded()
-        {
-            try
-            {
-                ResetRuntime();
-                ArcLog.Info("piracy runtime reset (game loaded)");
-            }
-            catch (Exception e) { ArcLog.Warn("piracy reset failed: " + e.Message); }
-        }
-
-        /// <summary>换档 / 读档 / 热重载后的进程内复位。台账不在这里清（它在存档里）。</summary>
         internal static void ResetRuntime()
         {
             _vanillaTerminal = false;
             _arrestExecuted = false;
-            _bailSubmitting = false;
-            _settling = false;
-            _selfPay = false;
-            _selfTerminal = false;
-            _verdict = null;                 // 旧按钮/旧裁决会话在加载后一律不算数
-            _pendingVanilla = null;
+            _inInspection = false;
+            _luckSaved = false;
+            _vanillaArrestPath = false;
+            _visitedPirateDiscs.Clear();
         }
 
-        internal static int Today()
+        private static int Today() => StoreStation.Instance == null ? -1 : StoreStation.Instance.dayCounter;
+
+        // ================================================================ 持久化（私有键）
+        private static Ledger LoadLedger()
         {
-            try
+            Ledger l = new Ledger();
+            if (!PlayerStore.HasInstance || PlayerStore.Instance.itemDisplayNameCache == null) return l;
+            string raw;
+            if (!PlayerStore.Instance.itemDisplayNameCache.TryGetValue(LedgerKey, out raw) || string.IsNullOrEmpty(raw))
+                return l;
+
+            string curWorld = PlayerStore.Instance.runID ?? "";
+            foreach (string part in raw.Split(';'))
             {
-                if (StoreStation.Instance == null) return -1;
-                return StoreStation.Instance.dayCounter;
+                int eq = part.IndexOf('=');
+                if (eq <= 0) continue;
+                string k = part.Substring(0, eq);
+                string v = part.Substring(eq + 1);
+                int n;
+                if (k == "w") l.World = v;
+                else if (k == "total" && int.TryParse(v, out n)) l.TotalSeized = n;
+                else if (k == "wm" && int.TryParse(v, out n)) l.Watermark = n;
+                else if (k == "fine" && int.TryParse(v, out n)) l.OutstandingFine = n;
+                else if (k == "bail") l.BailUsed = v == "1";
+                else if (k == "stage" && int.TryParse(v, out n)) l.CaseStage = (Stage)n;
+                else if (k == "lday" && int.TryParse(v, out n)) l.LetterDueDay = n;
+                else if (k == "vday" && int.TryParse(v, out n)) l.VerdictDueDay = n;
             }
-            catch { return -1; }
+            if (!string.IsNullOrEmpty(l.World) && !string.IsNullOrEmpty(curWorld) && l.World != curWorld)
+                return new Ledger();
+            return l;
         }
 
-        // ================================================================ 一、实扣入账（由窄证据桥调用）
-        /// <summary>
-        /// 桥已经核实过"真的从容器里移除了这么多份"，这里只治账：
-        /// 记累计、记这一批的附加罚款与闸门、必要时越线立案，然后给一条**只在实际查获时**出现的提示。
-        /// 扣钱不在这里：由处置边界按闸门决定（见 <see cref="TrySettleCollectableFines"/>）。
-        /// </summary>
-        internal static int RecordSeizure(int day, int discs, int fineDue, PiracyFineGate gate, int vanillaFine)
+        private static void SaveLedger(Ledger l)
         {
-            if (discs <= 0) return 0;
-            try
-            {
-                PiracyLedger ledger = ArcPiracyState.Load();
-                PiracySeizureRecord rec = ledger.RecordSeizure(day, discs, fineDue, gate, vanillaFine);
-                if (rec == null) return 0;
-
-                bool opened = false;
-                if (ArcPiracyPolicy.ShouldOpenCase(ledger.TotalSeized, ledger.Watermark, ledger.Active != null))
-                {
-                    PiracyProcedureRecord p = ledger.OpenProcedure(day);
-                    opened = true;
-                    ArcLog.Info("piracy case opened: " + p.ProgramId + " at day " + day
-                                + " (total=" + ledger.TotalSeized + ", watermark=" + ledger.Watermark
-                                + ", letter earliest day " + p.LetterDueDay + ")");
-                }
-
-                bool saved = ArcPiracyState.Save(ledger);
-                ArcLog.Info("piracy seizure recorded: day=" + day + " discs=" + discs + " fine=" + fineDue
-                            + " gate=" + gate + " seq=" + rec.Seq
-                            + " total=" + ledger.TotalSeized + " outstanding=" + ledger.OutstandingFine
-                            + " collectable=" + ledger.CollectableFine + " saved=" + saved);
-
-                // 只有实际查获才有这条追加提示；立案那一刻连同凭单正文一起说清楚"钱到没到"
-                Notify(opened
-                    ? ArcPiracyTexts.SeizureNotice + " " + ArcPiracyTexts.ReceiptBody
-                    : ArcPiracyTexts.SeizureNotice);
-                return rec.Seq;
-            }
-            catch (Exception e)
-            {
-                ArcLog.Error("piracy record seizure failed", e);
-                return 0;
-            }
+            if (l == null || !PlayerStore.HasInstance || PlayerStore.Instance.itemDisplayNameCache == null) return;
+            l.World = PlayerStore.Instance.runID ?? "";
+            string encoded = "v=3;w=" + l.World
+                + ";total=" + l.TotalSeized
+                + ";wm=" + l.Watermark
+                + ";fine=" + l.OutstandingFine
+                + ";bail=" + (l.BailUsed ? "1" : "0")
+                + ";stage=" + (int)l.CaseStage
+                + ";lday=" + l.LetterDueDay
+                + ";vday=" + l.VerdictDueDay;
+            PlayerStore.Instance.itemDisplayNameCache[LedgerKey] = encoded;
         }
 
-        // ================================================================ 二、混合 HIGH：等原版实付
-        /// <summary>
-        /// 登记"原版那一笔 HIGH 罚款还没扣"的期待。只有同世界、同店、同一个检查来客实例、
-        /// 同金额、同一天、而且现金**真的少了这么多**，才认它扣到了（见 <see cref="OnPaymentObserved"/>）。
-        /// 绝不拿"次日/换客户/已经排了那句对白"去猜缴。
-        /// </summary>
-        internal static void ArmVanillaFineExpectation(
-            string world, PlayerStore store, StoreClientInstance client, int amount, int seq)
+        // ================================================================ 检查旁听
+        internal static void BeginInspection()
         {
-            try
-            {
-                if (seq <= 0 || amount <= 0) return;
-                if (store == null || client == null) return;
-                _pendingVanilla = new PendingVanillaFine
-                {
-                    World = world ?? "",
-                    Store = store,
-                    Client = client,
-                    Amount = amount,
-                    Seq = seq,
-                    Day = Today(),
-                };
-                ArcLog.Info("piracy: waiting for the vanilla HIGH fine to be actually paid (amount="
-                            + amount + ", seq=" + seq + ")");
-            }
-            catch (Exception e) { ArcLog.Warn("piracy arm vanilla fine failed: " + e.Message); }
+            _inInspection = false;
+            _luckSaved = false;
+            _vanillaArrestPath = false;
+            _visitedPirateDiscs.Clear();
+
+            if (!PlayerStore.HasInstance) return;
+            StoreClient bp = PlayerStore.Instance.currentClientInstance?.GetClientBlueprint();
+            if (bp != null && bp.identifier == FakeInspectorId) return;
+            _inInspection = true;
         }
 
-        /// <summary>
-        /// 由 <c>PlayerStore.PayMoney(int, bool)</c> 的接缝回报一次真实扣款：
-        /// <paramref name="delta"/> 是这次调用前后现金的实际差值（先扣后抛错也能算出来）。
-        /// 只有对上期待里的那一笔才放行我们的附加罚款。
-        /// </summary>
-        internal static void OnPaymentObserved(PlayerStore store, int amount, int delta)
+        internal static void EndInspection()
         {
-            PendingVanillaFine pending = _pendingVanilla;
-            if (pending == null) return;
-            try
-            {
-                if (amount <= 0 || amount != pending.Amount) return;
-                if (delta != amount) return;                        // 没真扣到，不算
-                if (!ReferenceEquals(store, pending.Store)) return;
-                PlayerStore now = PlayerStore.Instance;
-                if (now == null || !ReferenceEquals(now, pending.Store)) return;
-                if (!ReferenceEquals(now.currentClientInstance, pending.Client)) return;   // 换客户/换世界都不算
-                if (!ArcPiracyPolicy.WorldMatches(pending.World, ArcPiracyState.CurrentWorld())) return;
-                if (Today() != pending.Day) return;
-
-                _pendingVanilla = null;
-                PiracyLedger ledger = ArcPiracyState.Load();
-                PiracySeizureRecord rec = ledger.FindSeizure(pending.Seq);
-                if (rec == null)
-                {
-                    ArcLog.Warn("piracy: vanilla fine paid but the seizure record is gone (seq=" + pending.Seq + ")");
-                    return;
-                }
-                if (rec.Gate != PiracyFineGate.VanillaFinePending)
-                {
-                    ArcLog.Info("piracy: vanilla fine paid, gate already " + rec.Gate + " for seq=" + rec.Seq);
-                    return;
-                }
-                rec.Gate = PiracyFineGate.Collectable;
-                bool saved = ArcPiracyState.Save(ledger);
-                ArcLog.Info("piracy: vanilla HIGH fine confirmed paid (amount=" + amount
-                            + ", seq=" + rec.Seq + ") -> arcade fine released, saved=" + saved);
-                TrySettleCollectableFines();
-            }
-            catch (Exception e) { ArcLog.Error("piracy payment observation failed", e); }
+            _inInspection = false;
+            _visitedPirateDiscs.Clear();
         }
 
-        // ================================================================ 三、附加罚款的实际收取
-        /// <summary>
-        /// 整笔收还放行的附加罚款（按案卷从旧到新，一条一条整笔扣，绝不拆零、绝不扣成负数）。
-        /// 受理点只有两个：真实处置边界（非终局那一路）与原版 HIGH 罚款被确认实付的那一刻；
-        /// 另外在裁决到柜时复核一次——那只是补收"当时钱不够"的条目，不猜任何原版缴费。
-        /// </summary>
-        internal static void TrySettleCollectableFines()
+        internal static void OnInspectItemVisited(GameItem item, bool avoidedByDisguise)
         {
-            if (_settling) return;
-            if (_vanillaTerminal) return;
-            PlayerStore store = PlayerStore.Instance;
-            if (store == null) return;
-
-            _settling = true;
-            try
-            {
-                PiracyLedger ledger = ArcPiracyState.Load();
-                if (ledger.CollectableFine <= 0) return;
-
-                int settled = 0, paidNow = 0;
-                for (int i = 0; i < ledger.Seizures.Count; i++)
-                {
-                    PiracySeizureRecord s = ledger.Seizures[i];
-                    if (!ArcPiracyPolicy.FineCollectable(s)) continue;
-                    int due = s.Outstanding;
-                    if (due <= 0) continue;
-                    if (store.playerCash < due)
-                    {
-                        ArcLog.Info("piracy fine pending: due=" + due + " cash=" + store.playerCash);
-                        break;
-                    }
-
-                    int before = store.playerCash;
-                    _selfPay = true;
-                    try { store.PayMoney(due, true); }
-                    catch (Exception e)
-                    {
-                        // PayMoney 先扣钱、再放音效：音效那一句抛错时钱其实已经扣了。
-                        // 所以这里不重试，只按**真实差值**结算。
-                        ArcLog.Warn("piracy fine PayMoney threw (checking cash delta): " + e.Message);
-                    }
-                    finally { _selfPay = false; }
-
-                    int after = store.playerCash;
-                    int delta = before - after;
-                    if (delta <= 0)
-                    {
-                        ArcLog.Error("piracy fine deduction not confirmed (due=" + due
-                                     + " before=" + before + " after=" + after + ") -> stop, nothing recorded");
-                        break;
-                    }
-                    if (delta >= due)
-                    {
-                        s.FinePaid = s.FineDue;                   // 到账固定结算：不重扣
-                        settled++;
-                        paidNow += due;
-                        continue;
-                    }
-                    // 少见的"扣了但不足一笔"：按实扣记，余款留在待结算，下次复核
-                    s.FinePaid = s.FinePaid + delta;
-                    ArcLog.Warn("piracy fine partially deducted: due=" + due + " paid=" + delta
-                                + " seq=" + s.Seq);
-                    settled++;
-                    paidNow += delta;
-                    break;
-                }
-
-                if (settled > 0)
-                {
-                    bool saved = ArcPiracyState.Save(ledger);
-                    ArcLog.Info("piracy fine settled: records=" + settled + " amount=" + paidNow
-                                + " outstanding=" + ledger.OutstandingFine
-                                + " collectable=" + ledger.CollectableFine + " saved=" + saved);
-                }
-            }
-            catch (Exception e) { ArcLog.Error("piracy fine settle failed", e); }
-            finally { _settling = false; }
+            if (!_inInspection || avoidedByDisguise || item == null) return;
+            if (!IsSeizablePirateDisc(item)) return;
+            if (!_visitedPirateDiscs.Contains(item)) _visitedPirateDiscs.Add(item);
         }
 
-        // ================================================================ 四、每天排律师函 / 裁决
+        internal static void ObserveLuckRoll(bool saved) { if (_inInspection && saved) _luckSaved = true; }
+        internal static void ObserveVanillaArrest() { if (_inInspection) _vanillaArrestPath = true; }
+        internal static void NoteVanillaGameOver() { _vanillaTerminal = true; }
+
+        private static bool IsSeizablePirateDisc(GameItem item)
+        {
+            if (!item.IsTag(ArcShowcase.TagGameGoods)) return false;
+            if (ArcDiscs.TitleOf(item) == null || ArcDiscs.IsRealGenuine(item)) return false;
+            if (GeneralHelper.IsItemLocked(item) || item.IsTag("HIDDEN_TAG") || item.IsTag("STOLEN_ITEM_TAG"))
+                return false;
+            return true;
+        }
+
+        internal static void OnDisposePostfix()
+        {
+            if (!_inInspection || _luckSaved || _visitedPirateDiscs.Count == 0) return;
+
+            int discs = 0;
+            int fine = 0;
+            for (int i = 0; i < _visitedPirateDiscs.Count; i++)
+            {
+                GameItem item = _visitedPirateDiscs[i];
+                if (item == null) continue;
+                GameItemElement el = item as GameItemElement;
+                if (el != null && el.IsDestroyed()) continue;
+
+                int units = Math.Max(1, item.unitCount);
+                discs += units;
+                fine += units * Math.Max(0, (int)item.unitValue);
+                item.Destroy();
+            }
+            _visitedPirateDiscs.Clear();
+            if (discs <= 0) return;
+
+            int today = Today();
+            Ledger ledger = LoadLedger();
+            ledger.TotalSeized += discs;
+
+            if (!_vanillaArrestPath && !_vanillaTerminal && fine > 0 && PlayerStore.HasInstance)
+            {
+                PlayerStore store = PlayerStore.Instance;
+                if (store.CanPay(fine)) store.PayMoney(fine, true);
+                else ledger.OutstandingFine += fine;
+            }
+            else if (fine > 0)
+            {
+                ledger.OutstandingFine += fine;
+            }
+
+            bool opened = false;
+            if (ledger.CaseStage == Stage.None && ledger.TotalSeized >= ledger.Watermark + CaseThresholdDiscs)
+            {
+                ledger.Watermark = ledger.TotalSeized;
+                ledger.CaseStage = Stage.LetterPending;
+                ledger.LetterDueDay = today + 1;
+                ledger.VerdictDueDay = -1;
+                opened = true;
+            }
+            SaveLedger(ledger);
+
+            if (StoreUIManager.Instance != null)
+                StoreUIManager.Instance.Notify(opened ? SeizureNotice + " " + ReceiptBody : SeizureNotice);
+
+            ArcLog.Info("piracy seized: discs=" + discs + " fine=" + fine + " total=" + ledger.TotalSeized
+                        + " opened=" + opened);
+        }
+
+        // ================================================================ 日程排客与送达
         private static void OnDailyTick(StoreClientManager manager)
         {
             try
             {
-                if (manager == null) return;
-                if (ArcPiracyBridge.HasOpenScope) return;          // 检查中间不排客
-                if (PlayerStore.Instance == null) return;
-
+                if (manager == null || _inInspection || _vanillaTerminal) return;
                 int today = Today();
                 if (today < 1) return;
 
-                PiracyLedger ledger = ArcPiracyState.Load();
-                PiracyProcedureRecord p = ledger.Active;
-                if (p == null) return;
-
-                if (ArcPiracyPolicy.LetterDueOn(today, p))
-                {
-                    EnsureQueued(manager, ArcPiracyClients.IdLetterCourier);
-                    return;
-                }
-                if (ArcPiracyPolicy.VerdictDueOn(today, p))
-                {
-                    EnsureQueued(manager, ArcPiracyClients.IdJudge);
-                    return;
-                }
-                if (ArcPiracyPolicy.DecisionStillOpen(p))
-                {
-                    // 上次没做完决定（被打断/没轮到他）：来日重试**同一阶段**，不重排已完成的阶段
-                    EnsureQueued(manager, ArcPiracyClients.IdJudge);
-                }
+                Ledger ledger = LoadLedger();
+                if (ledger.CaseStage == Stage.LetterPending && today >= ledger.LetterDueDay)
+                    QueueOnce(manager, IdLetterCourier, CreateLetterCourier);
+                else if ((ledger.CaseStage == Stage.VerdictPending && today >= ledger.VerdictDueDay)
+                         || ledger.CaseStage == Stage.DecisionPending)
+                    QueueOnce(manager, IdJudge, CreateJudge);
             }
             catch (Exception e) { ArcLog.Error("piracy daily tick failed", e); }
         }
 
-        /// <summary>
-        /// 只把来客排进队列。AddClient 没有入队回执，所以这里**只**在确实看到他在栈里/柜台上
-        /// 才算"排上了"；排队本身永远不算送达。
-        /// </summary>
-        private static bool EnsureQueued(StoreClientManager manager, string identifier)
+        private static void QueueOnce(StoreClientManager manager, string id, Func<StoreClient> factory)
         {
-            try
+            if (manager.clientStack != null)
             {
-                if (IsAtCounter(identifier)) return false;
-                if (IsInStack(manager, identifier)) return false;
-
-                StoreClient client = string.Equals(identifier, ArcPiracyClients.IdLetterCourier, StringComparison.Ordinal)
-                    ? ArcPiracyClients.CreateLetterCourier()
-                    : ArcPiracyClients.CreateJudge();
-                if (client == null) return false;
-
-                manager.AddClient(client);
-                bool queued = IsInStack(manager, identifier);
-                ArcLog.Info("piracy " + identifier + " queued=" + queued + " (day " + Today() + ")");
-                return queued;
-            }
-            catch (Exception e)
-            {
-                ArcLog.Error("piracy queue " + identifier + " failed", e);
-                return false;
-            }
-        }
-
-        private static bool IsInStack(StoreClientManager manager, string identifier)
-        {
-            try
-            {
-                if (manager == null || manager.clientStack == null) return false;
                 for (int i = 0; i < manager.clientStack.Count; i++)
-                {
-                    StoreClient c = manager.clientStack[i];
-                    if (c != null && string.Equals(c.identifier, identifier, StringComparison.Ordinal)) return true;
-                }
+                    if (manager.clientStack[i]?.identifier == id) return;
             }
-            catch { }
-            return false;
+            StoreClient c = factory();
+            if (c != null) manager.AddNextClient(c);
         }
 
-        internal static bool IsAtCounter(string identifier)
+        internal static void OnClientArrived(StoreClient bp)
         {
-            try
-            {
-                PlayerStore ps = PlayerStore.Instance;
-                if (ps == null || ps.currentClientInstance == null) return false;
-                StoreClient bp = ps.currentClientInstance.GetClientBlueprint();
-                return bp != null && string.Equals(bp.identifier, identifier, StringComparison.Ordinal);
-            }
-            catch { return false; }
+            if (bp == null) return;
+            if (bp.identifier == IdLetterCourier) MarkLetterDelivered();
+            else if (bp.identifier == IdJudge) MarkVerdictDelivered();
         }
 
-        // ================================================================ 五、实际送达（到柜那一刻才算）
-        /// <summary>
-        /// 从 <c>PlayerStore.GetNextClient</c> 的后置调用：原版刚把队首那位放上柜台、写进
-        /// <c>currentClientInstance</c>。**只有这一刻**才算"实际送达"——
-        /// 排队、来客工厂构造、读档恢复都不算。
-        /// </summary>
-        internal static void OnClientArrived(StoreClient client)
+        private static void MarkLetterDelivered()
         {
-            try
+            Ledger ledger = LoadLedger();
+            if (ledger.CaseStage != Stage.LetterPending) return;
+            ledger.CaseStage = Stage.VerdictPending;
+            ledger.VerdictDueDay = Today() + 1;
+            SaveLedger(ledger);
+        }
+
+        private static void MarkVerdictDelivered()
+        {
+            Ledger ledger = LoadLedger();
+            if (ledger.CaseStage != Stage.VerdictPending) return;
+            ledger.CaseStage = Stage.DecisionPending;
+            SaveLedger(ledger);
+        }
+
+        private static bool CanOfferBail()
+        {
+            if (_vanillaTerminal || !PlayerStore.HasInstance) return false;
+            Ledger ledger = LoadLedger();
+            return !ledger.BailUsed && PlayerStore.Instance.CanPay(BailCost);
+        }
+
+        private static bool TryPayBail()
+        {
+            if (_vanillaTerminal || !PlayerStore.HasInstance) return false;
+            Ledger ledger = LoadLedger();
+            if (ledger.BailUsed || !PlayerStore.Instance.CanPay(BailCost)) return false;
+
+            PlayerStore.Instance.PayMoney(BailCost, true);
+            ledger.BailUsed = true;
+            ledger.CaseStage = Stage.None;
+            ledger.LetterDueDay = -1;
+            ledger.VerdictDueDay = -1;
+            SaveLedger(ledger);
+            ArcLog.Info("piracy bail paid: " + BailCost);
+            return true;
+        }
+
+        private static void ExecuteArrest()
+        {
+            if (_vanillaTerminal || _arrestExecuted || !PlayerStore.HasInstance) return;
+            _arrestExecuted = true;
+            Ledger ledger = LoadLedger();
+            ledger.CaseStage = Stage.None;
+            SaveLedger(ledger);
+            PlayerStore.Instance.ExecuteGameOver("arrest");
+        }
+
+        private static void DismissClient()
+        {
+            if (PlayerStore.HasInstance) PlayerStore.Instance.DismissCurrentClient();
+        }
+
+        // ================================================================ 来客工厂
+        private static StoreClient CreateBaseClient(string id, string name, bool security, bool dismissable)
+        {
+            StoreClient c = new StoreClient
             {
-                if (client == null) return;
-                string id = client.identifier;
+                identifier = id,
+                displayName = name,
+                clientFaction = security ? StoreClient.FACTION_SECURITY : StoreClient.FACTION_LOWER,
+                clientIntent = StoreClient.ClientIntent.DIALOGUE,
+                dismissable = dismissable,
+                nonShootable = true,
+                arrestable = false,
+            };
+            if (security) c.bubbleColor = "sec";
+            return c;
+        }
 
-                // 换了客户：绑在旧来客实例上的"等原版实付"作废（绝不跨客户猜缴）
-                DropStalePendingVanilla();
+        internal static StoreClient CreateLetterCourier()
+        {
+            StoreClient c = CreateBaseClient(IdLetterCourier, LetterCourierName, false, true);
+            c.spriteName = SpriteDict.GetRandomScavSpriteName();
 
-                if (!ArcPiracyClients.IsOurs(id)) return;
+            Dialogue root = c.mainDialogue.SetText(LetterCourierName, LetterTitle);
+            root.SetStartAction(MarkLetterDelivered);
+            Dialogue body = new Dialogue().SetText(LetterCourierName, LetterBody);
+            body.SetEndAction(DismissClient);
+            root.SetNextDialogue(body);
 
-                int today = Today();
-                PiracyLedger ledger = ArcPiracyState.Load();
-                PiracyProcedureRecord p = ledger.Active;
-                if (p == null)
+            c.CompleteClientCreation(true);
+            return c;
+        }
+
+        internal static StoreClient CreateJudge()
+        {
+            StoreClient c = CreateBaseClient(IdJudge, JudgeName, true, false);
+            c.spriteName = SpriteDict.GetRandomSecSpriteName();
+
+            bool offerBail = CanOfferBail();
+            Dialogue bailNode = new Dialogue().SetText(JudgeName, BailPaidLine);
+            bailNode.SetEndAction(DismissClient);
+
+            Dialogue refuseNode = new Dialogue().SetText(JudgeName, RefusalLine);
+            refuseNode.SetEndAction(ExecuteArrest);
+
+            string opening = offerBail ? VerdictOpen + " " + VerdictBailNote : VerdictOpen;
+            Dialogue root = c.mainDialogue.SetText(JudgeName, opening);
+            root.SetStartAction(MarkVerdictDelivered);
+
+            if (offerBail)
+            {
+                root.AddChoice(DirectoryMaster.Item("yes"), OptionPayBail, "", bailNode, () =>
                 {
-                    ArcLog.Warn("piracy " + id + " arrived without an open procedure (ignored)");
-                    return;
-                }
-
-                if (string.Equals(id, ArcPiracyClients.IdLetterCourier, StringComparison.Ordinal))
-                {
-                    if (ArcPiracyPolicy.CanMarkLetterDelivered(today, p, true))
+                    if (TryPayBail())
                     {
-                        p.LetterDeliveredDay = today;
-                        p.VerdictDueDay = ArcPiracyPolicy.VerdictEarliestDay(today);
-                        p.Stage = PiracyStage.VerdictPending;
-                        ArcPiracyState.Save(ledger);
-                        ArcLog.Info("piracy letter delivered: " + p.ProgramId + " day " + today
-                                    + " (verdict earliest day " + p.VerdictDueDay + ")");
+                        bailNode.SetText(JudgeName, BailPaidLine);
                     }
-                    return;
-                }
-
-                if (ArcPiracyPolicy.CanMarkVerdictDelivered(today, p, true))
-                {
-                    p.VerdictDeliveredDay = today;
-                    p.Stage = PiracyStage.DecisionPending;
-                    ArcPiracyState.Save(ledger);
-                    ArcLog.Info("piracy verdict delivered: " + p.ProgramId + " day " + today);
-                }
-                else if (p.Stage != PiracyStage.DecisionPending)
-                {
-                    // 日程没到／案已终结：不在这位身上做任何事（也不重排已完成阶段）
-                    return;
-                }
-
-                // 绑定这次裁决会话：世界 + 案号 + **实际到柜的这个来客实例**
-                PlayerStore store = PlayerStore.Instance;
-                _verdict = new VerdictSession
-                {
-                    ProcId = p.Id,
-                    Client = store == null ? null : store.currentClientInstance,
-                    World = ArcPiracyState.CurrentWorld(),
-                    OptionsShown = false,
-                };
-
-                // 到柜这一刻按**当前真实状态**重建一遍裁决对话：
-                // 排队时构造的那份可能是在钱够/不够的另一天做的，不能拿旧结论当现在的承诺。
-                RebuildJudgeDialogue(client);
-
-                // 补收"当时钱不够"的放行条目（不猜任何原版缴费）。
-                TrySettleCollectableFines();
-            }
-            catch (Exception e) { ArcLog.Error("piracy arrival handling failed", e); }
-        }
-
-        private static void DropStalePendingVanilla()
-        {
-            if (_pendingVanilla == null) return;
-            try
-            {
-                PlayerStore store = PlayerStore.Instance;
-                if (store == null) { _pendingVanilla = null; return; }
-                if (!ReferenceEquals(store, _pendingVanilla.Store)
-                    || !ReferenceEquals(store.currentClientInstance, _pendingVanilla.Client)
-                    || Today() != _pendingVanilla.Day)
-                {
-                    ArcLog.Info("piracy: stale vanilla-fine expectation dropped");
-                    _pendingVanilla = null;
-                }
-            }
-            catch { _pendingVanilla = null; }
-        }
-
-        private static void RebuildJudgeDialogue(StoreClient client)
-        {
-            try
-            {
-                if (client == null) return;
-                StoreClient fresh = ArcPiracyClients.CreateJudge();
-                if (fresh == null || fresh.mainDialogue == null) return;
-                client.mainDialogue = fresh.mainDialogue;
-                ArcLog.Info("piracy judge dialogue rebuilt at arrival");
-            }
-            catch (Exception e) { ArcLog.Warn("piracy judge dialogue rebuild failed: " + e.Message); }
-        }
-
-        /// <summary>律师函对白真正显示出来时的二次确认（首次标记在到柜那一刻，幂等）。</summary>
-        internal static void OnCourierDialogueShown(string identifier)
-        {
-            try
-            {
-                if (!string.Equals(identifier, ArcPiracyClients.IdLetterCourier, StringComparison.Ordinal)) return;
-                int today = Today();
-                PiracyLedger ledger = ArcPiracyState.Load();
-                PiracyProcedureRecord p = ledger.Active;
-                if (p == null) return;
-                if (!ArcPiracyPolicy.CanMarkLetterDelivered(today, p, true)) return;
-                p.LetterDeliveredDay = today;
-                p.VerdictDueDay = ArcPiracyPolicy.VerdictEarliestDay(today);
-                p.Stage = PiracyStage.VerdictPending;
-                ArcPiracyState.Save(ledger);
-                ArcLog.Info("piracy letter delivered (dialogue shown): " + p.ProgramId + " day " + today);
-            }
-            catch (Exception e) { ArcLog.Error("piracy courier dialogue mark failed", e); }
-        }
-
-        /// <summary>
-        /// 裁决选项节点真正显示出来的那一刻：只有这之后，"拒付"才算数。
-        /// 同时把"这次裁决摆到玩家面前"钉在**当前这个来客实例**上。
-        /// </summary>
-        internal static void OnVerdictOptionsShown(int procedureId)
-        {
-            try
-            {
-                PlayerStore store = PlayerStore.Instance;
-                PiracyLedger ledger = ArcPiracyState.Load();
-                PiracyProcedureRecord p = ledger.Active;
-
-                if (_verdict == null || _verdict.ProcId != procedureId)
-                {
-                    // 兜底：到柜那一次没被记上时，按当前实例补一个会话（不猜任何缴费）
-                    ArcLog.Warn("piracy verdict options shown for proc=" + procedureId
-                                + " without a bound session; binding the current instance");
-                    _verdict = new VerdictSession
+                    else
                     {
-                        ProcId = procedureId,
-                        Client = store == null ? null : store.currentClientInstance,
-                        World = ArcPiracyState.CurrentWorld(),
-                        OptionsShown = false,
-                    };
-                }
-                else if (store != null && !ReferenceEquals(store.currentClientInstance, _verdict.Client))
-                {
-                    ArcLog.Warn("piracy verdict options shown on a different client instance; ignoring");
-                    return;
-                }
-
-                if (p == null || p.Id != procedureId)
-                {
-                    if (_verdict != null && _verdict.ProcId == procedureId) _verdict.OptionsShown = false;
-                    return;
-                }
-
-                int today = Today();
-                if (ArcPiracyPolicy.CanMarkVerdictDelivered(today, p, true))
-                {
-                    p.VerdictDeliveredDay = today;
-                    p.Stage = PiracyStage.DecisionPending;
-                    ArcPiracyState.Save(ledger);
-                    ArcLog.Info("piracy verdict delivered (dialogue shown): " + p.ProgramId + " day " + today);
-                    TrySettleCollectableFines();
-                }
-
-                if (p.Stage != PiracyStage.DecisionPending) return;
-                _verdict.OptionsShown = true;
-                ArcLog.Info("piracy verdict options shown: " + p.ProgramId
-                            + " (client=" + (_verdict.Client == null ? "?" : "bound") + ")");
-            }
-            catch (Exception e) { ArcLog.Error("piracy verdict shown mark failed", e); }
-        }
-
-        // ================================================================ 六、保释（每存档一次）
-        /// <summary>建裁决对话时问一次：现在画得出可付款的保释选项吗（画不出来就不承诺可办）。</summary>
-        internal static bool BailOfferableNow(out int procedureId)
-        {
-            procedureId = 0;
-            try
-            {
-                PiracyLedger ledger = ArcPiracyState.Load();
-                PiracyProcedureRecord p = ledger.Active;
-                if (p == null) return false;
-                procedureId = p.Id;
-                int cash = 0;
-                PlayerStore ps = PlayerStore.Instance;
-                if (ps != null) cash = ps.playerCash;
-                return ArcPiracyPolicy.BailOfferable(
-                    p, cash, ArcPiracyPolicy.BailCost, ledger.BailUsedEver,
-                    ArcPiracyPolicy.WorldMatches(ledger.World, ArcPiracyState.CurrentWorld()));
-            }
-            catch (Exception e)
-            {
-                ArcLog.Error("piracy bail offer check failed", e);
-                return false;
-            }
-        }
-
-        /// <summary>
-        /// 点击「缴纳保释金」：先重核（世界/店/这次裁决的来客实例/阶段/终局/机会/现金），
-        /// 再锁提交、实扣、核现金变化，同一笔结算里写"这个存档的保释已用 + 本案已保释 + 结案"，
-        /// 最后才轮到对白。重入不补扣；已经实付过的不会因为读回/UI 异常再扣一次。
-        /// </summary>
-        internal static PiracyBailClick TryCommitBail(int procedureId)
-        {
-            if (_bailSubmitting)
-            {
-                ArcLog.Warn("piracy bail submit re-entry ignored");
-                return PiracyBailClick.Stale;
-            }
-            try
-            {
-                PlayerStore store = PlayerStore.Instance;
-                if (store == null) return PiracyBailClick.Stale;
-
-                PiracyLedger ledger = ArcPiracyState.Load();
-                PiracyProcedureRecord p = ledger.Active;
-                string world = ArcPiracyState.CurrentWorld();
-                bool worldMatches = p != null && p.Id == procedureId
-                                    && ArcPiracyPolicy.WorldMatches(ledger.World, world);
-                bool clientMatches = _verdict != null && _verdict.ProcId == procedureId
-                                     && ReferenceEquals(_verdict.Client, store.currentClientInstance)
-                                     && ArcPiracyPolicy.WorldMatches(_verdict.World, world);
-
-                PiracyBailClick result = ArcPiracyPolicy.DecideBailClick(
-                    p, store.playerCash, ArcPiracyPolicy.BailCost,
-                    worldMatches, clientMatches, _vanillaTerminal, ledger.BailUsedEver);
-
-                if (result != PiracyBailClick.Committed)
-                {
-                    ArcLog.Info("piracy bail not committed: " + result
-                                + " (proc=" + procedureId + " cash=" + store.playerCash
-                                + " usedEver=" + ledger.BailUsedEver + ")");
-                    return result;
-                }
-
-                _bailSubmitting = true;
-                try
-                {
-                    int before = store.playerCash;
-                    _selfPay = true;
-                    try { store.PayMoney(ArcPiracyPolicy.BailCost, true); }
-                    catch (Exception e)
-                    {
-                        // 先扣后抛错：钱可能已经扣了，所以不重试，改看真实差值。
-                        ArcLog.Warn("piracy bail PayMoney threw (checking cash delta): " + e.Message);
+                        bailNode.SetText(JudgeName, RefusalLine);
+                        bailNode.endAction = ExecuteArrest;
                     }
-                    finally { _selfPay = false; }
-
-                    int after = store.playerCash;
-                    if (before - after != ArcPiracyPolicy.BailCost)
-                    {
-                        // 没有真扣下去就不提交：绝不把"喊了流程"当成"钱到账"
-                        ArcLog.Error("piracy bail deduction not confirmed (before=" + before + " after=" + after + ")");
-                        return PiracyBailClick.Stale;
-                    }
-
-                    p.BailUsed = true;
-                    p.BailPaid = p.BailPaid + ArcPiracyPolicy.BailCost;
-                    p.Resolution = PiracyResolution.BailPaid;
-                    p.Stage = PiracyStage.Closed;
-                    ledger.ActiveId = 0;
-                    // 每存档一次：机会在同一个结算里钉死，压缩与读档都刷新不了它
-                    ledger.BailUsedEver = true;
-                    ledger.BailPaidTotal = ledger.BailPaidTotal + ArcPiracyPolicy.BailCost;
-                    ledger.BailProcedureId = p.Id;
-                    ArcPiracyState.Save(ledger);
-                    _verdict = null;
-
-                    ArcLog.Info("piracy bail paid (once per save): " + p.ProgramId
-                                + " amount=" + ArcPiracyPolicy.BailCost
-                                + " cash=" + after + " outstandingFine=" + ledger.OutstandingFine);
-                    return PiracyBailClick.Committed;
-                }
-                finally { _bailSubmitting = false; }
+                });
             }
-            catch (Exception e)
-            {
-                _bailSubmitting = false;
-                ArcLog.Error("piracy bail commit failed", e);
-                return PiracyBailClick.Stale;
-            }
+            root.AddChoice(DirectoryMaster.Item("yes"), OptionRefuse, "", refuseNode, null);
+
+            c.CompleteClientCreation(true);
+            return c;
+        }
+    }
+
+    // ================================================================ Harmony 补丁
+    [HarmonyPatch(typeof(ContrabandHelper), "StartInspection", new Type[] { typeof(int), typeof(bool) })]
+    internal static class ArcPiracyInspectionPatch
+    {
+        private static void Prefix()
+        {
+            try { ArcPiracy.BeginInspection(); }
+            catch (Exception e) { ArcLog.Error("piracy inspection prefix failed", e); }
         }
 
-        // ================================================================ 七、拒付 → 一次原版逮捕
-        /// <summary>
-        /// 玩家明确选了「不缴纳」（或保释当场办不成）。原版重罪终局优先；同一案、同一进程内至多一次。
-        /// 只有这一次裁决真的摆到玩家面前、而且还是在同一个来客实例上，才执行；加载、旧按钮和中断都不执行。
-        /// </summary>
-        internal static void ResolveRefusal(int procedureId)
+        private static void Finalizer()
+        {
+            try { ArcPiracy.EndInspection(); }
+            catch (Exception e) { ArcLog.Error("piracy inspection finalizer failed", e); }
+        }
+    }
+
+    [HarmonyPatch(typeof(ContrabandHelper), "DisposeContraband", new Type[] { typeof(List<GameItem>) })]
+    internal static class ArcPiracyDisposePatch
+    {
+        private static void Postfix()
+        {
+            try { ArcPiracy.OnDisposePostfix(); }
+            catch (Exception e) { ArcLog.Error("piracy dispose postfix failed", e); }
+        }
+    }
+
+    [HarmonyPatch(typeof(HealthData), "RollLuck", new Type[0])]
+    internal static class ArcPiracyLuckPatch
+    {
+        private static void Postfix(bool __result)
+        {
+            try { ArcPiracy.ObserveLuckRoll(__result); }
+            catch (Exception e) { ArcLog.Error("piracy luck observe failed", e); }
+        }
+    }
+
+    [HarmonyPatch(typeof(PlayerStore), "GetNextClient", new Type[0])]
+    internal static class ArcPiracyArrivalPatch
+    {
+        private static void Postfix(PlayerStore __instance)
         {
             try
             {
-                PlayerStore store = PlayerStore.Instance;
-                PiracyLedger ledger = ArcPiracyState.Load();
-                PiracyProcedureRecord p = ledger.Active;
-                string world = ArcPiracyState.CurrentWorld();
-                bool validVerdict = p != null && p.Id == procedureId
-                                    && ArcPiracyPolicy.WorldMatches(ledger.World, world);
-                bool clientMatches = _verdict != null && _verdict.ProcId == procedureId
-                                     && store != null
-                                     && ReferenceEquals(_verdict.Client, store.currentClientInstance);
-                bool optionsShown = validVerdict && clientMatches && _verdict.OptionsShown;
-
-                if (!ArcPiracyPolicy.RefusalArrests(p, optionsShown, clientMatches, _vanillaTerminal, _arrestExecuted))
-                {
-                    ArcLog.Info("piracy refusal ignored (proc=" + procedureId + " shown=" + optionsShown
-                                + " client=" + clientMatches
-                                + " terminal=" + _vanillaTerminal + " arrested=" + _arrestExecuted + ")");
-                    return;
-                }
-
-                _arrestExecuted = true;
-                p.Resolution = PiracyResolution.Refused;
-                p.Stage = PiracyStage.Closed;
-                ledger.ActiveId = 0;
-                ArcPiracyState.Save(ledger);
-                _verdict = null;
-                ArcLog.Info("piracy verdict executed: " + p.ProgramId);
-
-                ExecuteArrestOnce();
-                DismissCurrentClientSafely();
+                StoreClient bp = __instance?.currentClientInstance?.GetClientBlueprint();
+                if (bp != null) ArcPiracy.OnClientArrived(bp);
             }
-            catch (Exception e) { ArcLog.Error("piracy refusal failed", e); }
+            catch (Exception e) { ArcLog.Error("piracy arrival postfix failed", e); }
         }
+    }
 
-        private static void ExecuteArrestOnce()
-        {
-            try
-            {
-                PlayerStore store = PlayerStore.Instance;
-                if (store == null) return;
-                _selfTerminal = true;
-                try { store.ExecuteGameOver("arrest"); }
-                finally { _selfTerminal = false; }
-            }
-            catch (Exception e) { ArcLog.Error("piracy arrest ending failed", e); }
-        }
+    [HarmonyPatch(typeof(PlayerStore), "ExecuteGameOver", new Type[] { typeof(string) })]
+    internal static class ArcPiracyGameOverPatch
+    {
+        private static void Prefix() => ArcPiracy.NoteVanillaGameOver();
+    }
 
-        // ================================================================ 八、工具
-        /// <summary>原版自己进了终局（例如重罪逮捕）：此后电玩的一切结算让路。</summary>
-        internal static void NoteVanillaGameOver()
-        {
-            try
-            {
-                if (_selfTerminal) return;     // 我们自己打的那一次不算"原版终局"
-                _vanillaTerminal = true;
-                _pendingVanilla = null;
-                ArcLog.Info("piracy: vanilla game over noted, arcade piracy settlement stands down");
-            }
-            catch { }
-        }
+    [HarmonyPatch(typeof(StoreClientDialogList), "SecurityDialogInspectionArrest", new Type[0])]
+    internal static class ArcPiracyArrestPatch
+    {
+        private static void Prefix() => ArcPiracy.ObserveVanillaArrest();
+    }
 
-        internal static void DismissCurrentClientSafely()
-        {
-            try
-            {
-                PlayerStore store = PlayerStore.Instance;
-                if (store == null) return;
-                store.DismissCurrentClient(false);
-            }
-            catch (Exception e) { ArcLog.Error("piracy dismiss failed", e); }
-        }
-
-        private static void Notify(string message)
-        {
-            if (string.IsNullOrEmpty(message)) return;
-            try
-            {
-                if (StoreUIManager.Instance != null) StoreUIManager.Instance.Notify(message);
-            }
-            catch (Exception e) { ArcLog.Warn("piracy notify failed: " + e.Message); }
-        }
-
-        /// <summary>只给日志/回执用的台账摘要。</summary>
-        internal static string Describe()
-        {
-            try
-            {
-                PiracyLedger ledger = ArcPiracyState.Load();
-                PiracyProcedureRecord p = ledger.Active;
-                return "world=" + (string.IsNullOrEmpty(ledger.World) ? "-" : ledger.World)
-                       + " total=" + ledger.TotalSeized
-                       + " watermark=" + ledger.Watermark
-                       + " outstanding=" + ledger.OutstandingFine
-                       + " collectable=" + ledger.CollectableFine
-                       + " paid=" + ledger.PaidFine
-                       + " cases=" + ledger.Procedures.Count
-                       + " bailUsed=" + ledger.BailUsedEver
-                       + " active=" + (p == null ? "-" : (p.ProgramId + "/" + p.Stage.ToString()));
-            }
-            catch (Exception e) { return "describe failed: " + e.Message; }
-        }
+    [HarmonyPatch(typeof(StoreClientDialogList), "SecurityDialogInspectionGrace", new Type[0])]
+    internal static class ArcPiracyGracePatch
+    {
+        private static void Prefix() => ArcPiracy.ObserveVanillaArrest();
     }
 }
