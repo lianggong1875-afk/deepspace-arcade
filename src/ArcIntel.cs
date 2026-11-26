@@ -125,19 +125,19 @@ namespace DeepSpaceArcade
                 if (ev == null || ev.IsKnown || ev.startDay <= today) continue;
 
                 ArcMarketKind kind;
-                if (ev.identifier == ArcMarketPolicy.IdPga)
+                if (ev.identifier == ArcMarket.IdPga)
                 {
-                    if (mgr.IsEventActive(ArcMarketPolicy.IdPga)) continue;
+                    if (mgr.IsEventActive(ArcMarket.IdPga)) continue;
                     kind = ArcMarketKind.Pga;
                 }
-                else if (ev.identifier == ArcMarketPolicy.IdGlut)
+                else if (ev.identifier == ArcMarket.IdGlut)
                 {
-                    if (mgr.IsEventActive(ArcMarketPolicy.IdGlut)) continue;
+                    if (mgr.IsEventActive(ArcMarket.IdGlut)) continue;
                     kind = ArcMarketKind.Glut;
                 }
                 else continue;
 
-                int priority = ArcMarketPolicy.PriorityOf(kind);
+                int priority = ArcMarket.PriorityOf(kind);
                 int wait = mgr.futurEventsDay[i];
                 if (bestEvent == null || priority < bestPriority || (priority == bestPriority && wait < bestWait))
                 {

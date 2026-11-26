@@ -66,7 +66,7 @@ namespace DeepSpaceArcade
         /// <summary>本模组事件 ID（供其他文件判断归属，不必各自写字符串）。</summary>
         internal static bool IsArcadeMarketEvent(string eventId)
         {
-            return ArcMarketPolicy.IsArcEventId(eventId);
+            return ArcMarket.IsArcEventId(eventId);
         }
     }
 }
