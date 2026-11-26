@@ -107,8 +107,7 @@ namespace DeepSpaceArcade
 
         private static bool SafeActive(string id)
         {
-            try { return StartingPerk.IsPerkActive(id); }
-            catch { return false; }
+            return !string.IsNullOrEmpty(id) && StartingPerk.IsPerkActive(id);
         }
 
         /// <summary>开局那一刻的「当前日」：新游戏还没跑过 StartDay 时按第 1 天算。</summary>

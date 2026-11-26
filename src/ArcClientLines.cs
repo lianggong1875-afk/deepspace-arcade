@@ -176,19 +176,15 @@ namespace DeepSpaceArcade
         private static string Pick(string identifier, int slot)
         {
             if (string.IsNullOrEmpty(identifier)) return null;
-            try
-            {
-                Lines lines;
-                if (!Table.TryGetValue(identifier, out lines) || lines == null) return null;
-                string[] pool = slot == 0 ? lines.Open
-                               : slot == 1 ? lines.Deal
-                               : slot == 2 ? lines.Refuse
-                               : lines.Leave;
-                if (pool == null || pool.Length == 0) return null;
-                if (pool.Length == 1) return pool[0];
-                return pool[RNG.GetRandomInt(0, pool.Length - 1)];
-            }
-            catch { return null; }
+            Lines lines;
+            if (!Table.TryGetValue(identifier, out lines) || lines == null) return null;
+            string[] pool = slot == 0 ? lines.Open
+                           : slot == 1 ? lines.Deal
+                           : slot == 2 ? lines.Refuse
+                           : lines.Leave;
+            if (pool == null || pool.Length == 0) return null;
+            if (pool.Length == 1) return pool[0];
+            return pool[RNG.GetRandomInt(0, pool.Length - 1)];
         }
 
         /// <summary>这个来客有没有配台词（`Register` 自检用，缺了宁可日志报出来）。</summary>

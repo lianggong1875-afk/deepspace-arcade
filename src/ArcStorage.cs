@@ -48,12 +48,7 @@ namespace DeepSpaceArcade
 
         internal static void RegisterIntoLive()
         {
-            ModItemDirectory dir = _liveDir;
-            if (dir == null)
-            {
-                try { dir = UnityEngine.Object.FindObjectOfType<ModItemDirectory>(); }
-                catch { }
-            }
+            ModItemDirectory dir = _liveDir ?? UnityEngine.Object.FindObjectOfType<ModItemDirectory>();
             if (dir == null) { ArcLog.Info("ArcStorage: ModItemDirectory 尚未就绪"); return; }
             _liveDir = dir;
             RegisterEntries(dir);
@@ -145,19 +140,14 @@ namespace DeepSpaceArcade
         /// <summary>这件物品的网格占格面积（按形状里真实填了几格算）。</summary>
         internal static int FootprintArea(GameItem item)
         {
-            try
-            {
-                if (item == null) return 99;
-                GridShape shape = item.shape;
-                if (shape == null) shape = item.modifiedShape;
-                if (shape == null) return 99;
-                int area = 0;
-                for (int y = 0; y < shape.height; y++)
-                    for (int x = 0; x < shape.width; x++)
-                        if (shape.GetLocal(x, y) > 0) area++;
-                return area;
-            }
-            catch { return 99; }
+            if (item == null) return 99;
+            GridShape shape = item.shape ?? item.modifiedShape;
+            if (shape == null) return 99;
+            int area = 0;
+            for (int y = 0; y < shape.height; y++)
+                for (int x = 0; x < shape.width; x++)
+                    if (shape.GetLocal(x, y) > 0) area++;
+            return area;
         }
 
         /// <summary>
@@ -166,106 +156,77 @@ namespace DeepSpaceArcade
         /// </summary>
         internal static bool CanSmuggle(GameItem item)
         {
-            try
-            {
-                if (item == null) return false;
-                if (item.IsTag(TagSmuggleable)) return true;           // 已经认过
-                if (!IsSmuggleableKind(item)) return false;
-                item.EnableTag(TagSmuggleable);
-                return true;
-            }
-            catch { return false; }
+            if (item == null) return false;
+            if (item.IsTag(TagSmuggleable)) return true;           // 已经认过
+            if (!IsSmuggleableKind(item)) return false;
+            item.EnableTag(TagSmuggleable);
+            return true;
         }
 
         /// <summary>只判"够不够小、是不是那类东西"，不带副作用。</summary>
         internal static bool IsSmuggleableKind(GameItem item)
         {
-            try
-            {
-                if (item == null) return false;
-                if (!ContrabandHelper.IsContraband(item)) return false;
-                if (item.IsTag("CONTAINER_TAG") || item.IsTag("BACKPACK_TAG")) return false;
-                if (item.IsGameItemType("MACHINE")) return false;
-                if (item.IsGameItemType("WEAPON")) return false;        // 枪械 / 近战 / 爆炸物一律算巨型
-                return FootprintArea(item) <= MaxSmuggleArea;
-            }
-            catch { return false; }
+            if (item == null) return false;
+            if (!ContrabandHelper.IsContraband(item)) return false;
+            if (item.IsTag("CONTAINER_TAG") || item.IsTag("BACKPACK_TAG")) return false;
+            if (item.IsGameItemType("MACHINE")) return false;
+            if (item.IsGameItemType("WEAPON")) return false;        // 枪械 / 近战 / 爆炸物一律算巨型
+            return FootprintArea(item) <= MaxSmuggleArea;
         }
 
         /// <summary>这件物品是否正藏在一个伪装盒里。</summary>
         internal static bool IsHiddenInBox(GameItem item)
         {
-            try
-            {
-                GameItem box = ContainingBox(item);
-                return box != null;
-            }
-            catch { return false; }
+            return ContainingBox(item) != null;
         }
 
         /// <summary>取这件物品所在的那只伪装盒（不在盒里就返回 null）。</summary>
         internal static GameItem ContainingBox(GameItem item)
         {
-            try
-            {
-                if (item == null) return null;
-                GameInventory inv = item.parentInventory as GameInventory;
-                if (inv == null) return null;
-                GameItem owner = inv.GetParentItem();
-                if (owner == null) return null;
-                return owner.IsTag(TagDisguiseBox) ? owner : null;
-            }
-            catch { return null; }
+            if (item == null) return null;
+            GameInventory inv = item.parentInventory as GameInventory;
+            if (inv == null) return null;
+            GameItem owner = inv.GetParentItem();
+            if (owner == null) return null;
+            return owner.IsTag(TagDisguiseBox) ? owner : null;
         }
 
         /// <summary>盒里压着几张**正常游戏光盘**（正盗版都算正常光盘，只排除违禁品）。</summary>
         internal static int CoverDiscsIn(GameItem box)
         {
-            try
+            if (box == null) return 0;
+            int n = 0;
+            List<GameItem> kids = GraphUtils.FindAllChildrenType<GameItem>(box);
+            for (int i = 0; kids != null && i < kids.Count; i++)
             {
-                if (box == null) return 0;
-                int n = 0;
-                List<GameItem> kids = GraphUtils.FindAllChildrenType<GameItem>(box);
-                for (int i = 0; kids != null && i < kids.Count; i++)
-                {
-                    GameItem k = kids[i];
-                    if (k == null) continue;
-                    if (!ArcDiscs.IsDisc(k)) continue;
-                    if (ContrabandHelper.IsContraband(k)) continue;
-                    n++;
-                }
-                return n;
+                GameItem k = kids[i];
+                if (k == null) continue;
+                if (!ArcDiscs.IsDisc(k)) continue;
+                if (ContrabandHelper.IsContraband(k)) continue;
+                n++;
             }
-            catch { return 0; }
+            return n;
         }
 
         /// <summary>当前这次检查的实际免检率（基础率 + 光盘掩护加成）。</summary>
         internal static int AvoidChanceOf(GameItem item)
         {
-            try
-            {
-                GameItem box = ContainingBox(item);
-                if (box == null) return 0;
-                int chance = DefaultAvoidChance;
-                int discs = CoverDiscsIn(box);
-                if (discs >= CoverDiscCount) chance += CoverDiscBonus;
-                else if (discs == 1) chance += CoverDiscBonusPartial;
-                return chance;
-            }
-            catch { return 0; }
+            GameItem box = ContainingBox(item);
+            if (box == null) return 0;
+            int chance = DefaultAvoidChance;
+            int discs = CoverDiscsIn(box);
+            if (discs >= CoverDiscCount) chance += CoverDiscBonus;
+            else if (discs == 1) chance += CoverDiscBonusPartial;
+            return chance;
         }
 
         /// <summary>判定这次检查是否被躲过去。</summary>
         internal static bool AvoidsInspection(GameItem item)
         {
-            try
-            {
-                if (!IsHiddenInBox(item)) return false;
-                int chance = AvoidChanceOf(item);
-                if (chance <= 0) return false;
-                return RNG.Roll(chance);
-            }
-            catch { return false; }
+            if (!IsHiddenInBox(item)) return false;
+            int chance = AvoidChanceOf(item);
+            if (chance <= 0) return false;
+            return RNG.Roll(chance);
         }
     }
 

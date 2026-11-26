@@ -137,12 +137,7 @@ namespace DeepSpaceArcade
 
         internal static void RegisterIntoLive()
         {
-            ModItemDirectory dir = _liveDir;
-            if (dir == null)
-            {
-                try { dir = UnityEngine.Object.FindObjectOfType<ModItemDirectory>(); }
-                catch { }
-            }
+            ModItemDirectory dir = _liveDir ?? UnityEngine.Object.FindObjectOfType<ModItemDirectory>();
             if (dir == null)
             {
                 ArcLog.Info("ArcDiscs: ModItemDirectory 尚未就绪，等游戏载入后再注册");
@@ -215,7 +210,7 @@ namespace DeepSpaceArcade
             // 「材料」= 原版 MaterialDirectory 对 common_electronic / printer_plastic 的归类。
             // 空白盘就是一片待写入的塑料基板，归材料最贴切，且不触发任何机械统计。
             ArcTypes.Set(item, ArcTypes.Material);
-            try { InspectableHelper.InitInspectableItem(item); } catch { }
+            InspectableHelper.InitInspectableItem(item);
             // 右键「切换」：横放 2x2 ↔ 竖放 1x2
             ArcDiscOrientation.Attach(item);
             return item;
@@ -351,7 +346,7 @@ namespace DeepSpaceArcade
             f.category = CategoryLicense;
             f.useCondition = true;
             f.isFeatureMatch = true;
-            try { f.SetPreExposedValueMod(0); } catch { }
+            f.SetPreExposedValueMod(0);
 
             ItemCondition genuineCond = new ItemCondition
             {
@@ -437,19 +432,15 @@ namespace DeepSpaceArcade
 
             f.fakeCondition = clean;    // 未鉴定：只说"外观完好"
             f.realCondition = bad;      // 真相：说出具体破绽
-            try
-            {
-                f.SetPublicDisplay("外观：完好");
-                f.SetActualDisplay("外观：" + DefectNames[defect]);
-            }
-            catch { }
+            f.SetPublicDisplay("外观：完好");
+            f.SetActualDisplay("外观：" + DefectNames[defect]);
             return f;
         }
 
         // ================================================================ 对外查询
         internal static bool IsDisc(GameItem item)
         {
-            try { return item != null && item.IsTag(TagDisc); } catch { return false; }
+            return item != null && item.IsTag(TagDisc);
         }
 
         /// <summary>
@@ -469,10 +460,7 @@ namespace DeepSpaceArcade
         /// <summary>取这条物品对应的游戏（正版或盗版 id 都能识别）。</summary>
         internal static Title TitleOf(GameItem item)
         {
-            if (item == null) return null;
-            string id = null;
-            try { id = item.identifier; } catch { }
-            return TitleOfId(id);
+            return item == null ? null : TitleOfId(item.identifier);
         }
 
         /// <summary>
@@ -482,13 +470,7 @@ namespace DeepSpaceArcade
         /// </summary>
         internal static bool IsKnownTitleDisc(GameItem item)
         {
-            try
-            {
-                if (item == null) return false;
-                if (!item.IsTag(TagDisc)) return false;
-                return TitleOf(item) != null;
-            }
-            catch { return false; }
+            return item != null && item.IsTag(TagDisc) && TitleOf(item) != null;
         }
 
         /// <summary>
@@ -497,14 +479,9 @@ namespace DeepSpaceArcade
         /// </summary>
         internal static bool IsRealGenuine(GameItem item)
         {
-            try
-            {
-                if (item == null) return false;
-                ItemFeature f = item.FindItemFeatureByCategory(CategoryLicense);
-                if (f == null || f.realCondition == null) return false;
-                return f.realCondition.identifier == CondGenuine;
-            }
-            catch { return false; }
+            if (item == null) return false;
+            ItemFeature f = item.FindItemFeatureByCategory(CategoryLicense);
+            return f != null && f.realCondition != null && f.realCondition.identifier == CondGenuine;
         }
 
         // ================================================================ 磨损与抛光
@@ -514,17 +491,13 @@ namespace DeepSpaceArcade
         /// </summary>
         internal static int WearLevelOf(GameItem item)
         {
-            try
-            {
-                if (item == null) return 0;
-                ItemFeature f = item.FindItemFeatureByCategory(CategoryWear);
-                if (f == null || f.realCondition == null) return 0;
-                string id = f.realCondition.identifier;
-                if (id == CondDamaged) return 2;
-                if (id == CondSecondhand) return 1;
-                return 0;
-            }
-            catch { return 0; }
+            if (item == null) return 0;
+            ItemFeature f = item.FindItemFeatureByCategory(CategoryWear);
+            if (f == null || f.realCondition == null) return 0;
+            string id = f.realCondition.identifier;
+            if (id == CondDamaged) return 2;
+            if (id == CondSecondhand) return 1;
+            return 0;
         }
 
         /// <summary>
@@ -555,12 +528,8 @@ namespace DeepSpaceArcade
                 };
                 f.fakeCondition = mint;
                 f.realCondition = mint;
-                try
-                {
-                    f.SetPublicDisplay("盘面：完好如新");
-                    f.SetActualDisplay("盘面：完好如新");
-                }
-                catch { }
+                f.SetPublicDisplay("盘面：完好如新");
+                f.SetActualDisplay("盘面：完好如新");
                 ArcLog.Info("disc polished -> mint (" + (item.identifier ?? "?") + ")");
                 return true;
             }

@@ -79,8 +79,7 @@ namespace DeepSpaceArcade
         internal static string FolderOf(LoadedMod mod)
         {
             if (mod == null) return null;
-            try { return string.IsNullOrEmpty(mod.FolderPath) ? null : mod.FolderPath; }
-            catch { return null; }
+            return string.IsNullOrEmpty(mod.FolderPath) ? null : mod.FolderPath;
         }
 
         /// <summary>
@@ -299,13 +298,9 @@ namespace DeepSpaceArcade
         internal static bool IsCrisp(Texture2D tex)
         {
             if (tex == null) return false;
-            try
-            {
-                return tex.mipmapCount <= 1
-                    && tex.filterMode == FilterMode.Point
-                    && tex.wrapMode == TextureWrapMode.Clamp;
-            }
-            catch { return false; }
+            return tex.mipmapCount <= 1
+                && tex.filterMode == FilterMode.Point
+                && tex.wrapMode == TextureWrapMode.Clamp;
         }
 
         /// <summary>
@@ -367,13 +362,9 @@ namespace DeepSpaceArcade
                 // 最后的补救：至少换成 Point，能救多少算多少
                 if (existing != null)
                 {
-                    try
-                    {
-                        existing.filterMode = FilterMode.Point;
-                        existing.wrapMode = TextureWrapMode.Clamp;
-                        existing.Apply(false, false);
-                    }
-                    catch { }
+                    existing.filterMode = FilterMode.Point;
+                    existing.wrapMode = TextureWrapMode.Clamp;
+                    existing.Apply(false, false);
                     ArcLog.Warn("portrait '" + key + "' cannot be rebuilt; keeps mip="
                                 + existing.mipmapCount + " (will look soft)");
                 }
@@ -525,18 +516,15 @@ namespace DeepSpaceArcade
         }
 
         /// <summary>诊断用：这个键现在在哪个字典里（贴图 / 物品图标 / Paper），找不到返回 null。</summary>
-        internal static string Where(string key)        {
+        internal static string Where(string key)
+        {
             LoadedMod mod = Own();
             if (mod == null || string.IsNullOrEmpty(key)) return null;
-            try
-            {
-                Texture2D tex;
-                if (mod.Textures != null && mod.Textures.TryGetValue(key, out tex) && tex != null) return "textures";
-                Sprite sp;
-                if (mod.Sprites != null && mod.Sprites.TryGetValue(key, out sp) && sp != null) return "itemSprites";
-                if (mod.PaperSprites != null && mod.PaperSprites.TryGetValue(key, out sp) && sp != null) return "paperSprites";
-            }
-            catch { }
+            Texture2D tex;
+            if (mod.Textures != null && mod.Textures.TryGetValue(key, out tex) && tex != null) return "textures";
+            Sprite sp;
+            if (mod.Sprites != null && mod.Sprites.TryGetValue(key, out sp) && sp != null) return "itemSprites";
+            if (mod.PaperSprites != null && mod.PaperSprites.TryGetValue(key, out sp) && sp != null) return "paperSprites";
             return null;
         }
 
@@ -599,40 +587,36 @@ namespace DeepSpaceArcade
 #if !ARCADE_PUBLIC
         private static string KeyOf(string path)
         {
-            try
-            {
-                if (string.IsNullOrEmpty(path)) return null;
-                return System.IO.Path.GetFileNameWithoutExtension(path);
-            }
-            catch { return null; }
+            return string.IsNullOrEmpty(path) ? null : System.IO.Path.GetFileNameWithoutExtension(path);
         }
 #endif
 
 #if !ARCADE_PUBLIC
         private static string Combine(string a, string b)
         {
-            try { return System.IO.Path.Combine(a, b); } catch { return null; }
+            return string.IsNullOrEmpty(a) || string.IsNullOrEmpty(b) ? null : System.IO.Path.Combine(a, b);
         }
 #endif
 
 #if !ARCADE_PUBLIC
         private static bool DirectoryExists(string p)
         {
-            try { return System.IO.Directory.Exists(p); } catch { return false; }
+            return !string.IsNullOrEmpty(p) && System.IO.Directory.Exists(p);
         }
 #endif
 
 #if !ARCADE_PUBLIC
         private static bool FileExists(string p)
         {
-            try { return !string.IsNullOrEmpty(p) && System.IO.File.Exists(p); } catch { return false; }
+            return !string.IsNullOrEmpty(p) && System.IO.File.Exists(p);
         }
 #endif
 
 #if !ARCADE_PUBLIC
         private static byte[] ReadAllBytes(string p)
         {
-            try { return System.IO.File.ReadAllBytes(p); } catch { return null; }
+            try { return System.IO.File.ReadAllBytes(p); }
+            catch (Exception e) { ArcLog.Warn("asset read failed (" + p + "): " + e.Message); return null; }
         }
 #endif
     }

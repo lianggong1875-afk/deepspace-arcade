@@ -69,24 +69,19 @@ namespace DeepSpaceArcade
         /// </summary>
         private void DetectAssistant()
         {
-            try
+            System.Reflection.Assembly[] all = AppDomain.CurrentDomain.GetAssemblies();
+            for (int i = 0; i < all.Length; i++)
             {
-                System.Reflection.Assembly[] all = AppDomain.CurrentDomain.GetAssemblies();
-                for (int i = 0; i < all.Length; i++)
+                System.Reflection.Assembly a = all[i];
+                if (a == null) continue;
+                string name = a.GetName().Name;
+                if (name != null && name.StartsWith(AssistantAssemblyName, StringComparison.OrdinalIgnoreCase))
                 {
-                    System.Reflection.Assembly a = all[i];
-                    if (a == null) continue;
-                    string name = null;
-                    try { name = a.GetName().Name; } catch { continue; }
-                    if (name != null && name.StartsWith(AssistantAssemblyName, StringComparison.OrdinalIgnoreCase))
-                    {
-                        _assistantSeen = true;
-                        ArcLog.Info("appraisal readout on: Appraisal Assistant is loaded (" + name + ")");
-                        return;
-                    }
+                    _assistantSeen = true;
+                    ArcLog.Info("appraisal readout on: Appraisal Assistant is loaded (" + name + ")");
+                    return;
                 }
             }
-            catch { }
         }
 
         private void LateUpdate()
@@ -108,8 +103,7 @@ namespace DeepSpaceArcade
                     return;
                 }
 
-                InspectionUIManager ui = null;
-                try { ui = InspectionUIManager.Instance; } catch { }
+                InspectionUIManager ui = InspectionUIManager.Instance;
                 bool open = ui != null && ui.panel != null && ui.panel.activeInHierarchy;
                 GameItem current = open ? ui.currentInspectingItem : null;
 
@@ -157,36 +151,27 @@ namespace DeepSpaceArcade
         private static int StampOf(GameItem item)
         {
             int hash = 17;
-            try
+            if (item == null) return hash;
+            ItemFeature f = item.FindItemFeatureByCategory(ArcDiscs.CategoryLicense)
+                         ?? item.FindItemFeatureByCategory(ArcHardware.CategoryCondition);
+            if (f != null)
             {
-                ItemFeature f = null;
-                try { f = item.FindItemFeatureByCategory(ArcDiscs.CategoryLicense); } catch { }
-                if (f == null)
-                {
-                    try { f = item.FindItemFeatureByCategory(ArcHardware.CategoryCondition); } catch { }
-                }
-                if (f != null)
-                {
-                    string real = f.realCondition == null ? null : f.realCondition.identifier;
-                    string fake = f.fakeCondition == null ? null : f.fakeCondition.identifier;
-                    hash = hash * 31 + (real == null ? 0 : real.GetHashCode());
-                    hash = hash * 31 + (fake == null ? 0 : fake.GetHashCode());
-                    hash = hash * 31 + (f.IsExposed() ? 1 : 0);
-                }
+                string real = f.realCondition == null ? null : f.realCondition.identifier;
+                string fake = f.fakeCondition == null ? null : f.fakeCondition.identifier;
+                hash = hash * 31 + (real == null ? 0 : real.GetHashCode());
+                hash = hash * 31 + (fake == null ? 0 : fake.GetHashCode());
+                hash = hash * 31 + (f.IsExposed() ? 1 : 0);
             }
-            catch { }
             return hash;
         }
 
         private void Show(AppraisalReport report, GameItem item)
         {
-            CustomUIManager manager = null;
-            try { manager = CustomUIManager.Instance; } catch { }
+            CustomUIManager manager = CustomUIManager.Instance;
             if (manager == null) { Close(); return; }
 
             // 物品名要真的给出来（之前传 null，界面上就成了「物品：?」）。
-            string name = null;
-            try { name = item == null ? null : item.name; } catch { }
+            string name = item == null ? null : item.name;
 
             // 文案统一走模组自己的口径（中文），和模组其它界面一致。
             List<string> lines = ArcAppraisalReadout.PlanLines(report, name, "zh");
@@ -267,12 +252,8 @@ namespace DeepSpaceArcade
 
         private void RememberPosition(CustomUIWindow win)
         {
-            try
-            {
-                if (win == null || win.Rect == null) return;
-                _position = win.Rect.anchoredPosition;
-            }
-            catch { }
+            if (win == null || win.Rect == null) return;
+            _position = win.Rect.anchoredPosition;
         }
 
         private void OnDestroy()
@@ -289,16 +270,12 @@ namespace DeepSpaceArcade
 
         internal static void Once(string key, string message, bool warn)
         {
-            try
+            if (key != null)
             {
-                if (key != null)
-                {
-                    if (Keys.Contains(key)) return;
-                    Keys.Add(key);
-                }
-                if (warn) ArcLog.Warn(message); else ArcLog.Info(message);
+                if (Keys.Contains(key)) return;
+                Keys.Add(key);
             }
-            catch { }
+            if (warn) ArcLog.Warn(message); else ArcLog.Info(message);
         }
     }
 }

@@ -102,18 +102,14 @@ namespace DeepSpaceArcade
 
         private static bool CanInsert(GameItem item, GameInventory inv, string tag)
         {
-            try
-            {
-                if (item == null || string.IsNullOrEmpty(tag)) return false;
-                if (!item.IsTag(tag)) return false;
-                if (item.IsTag("CONTAINER_TAG")) return false;
-                if (!GeneralHelper.IsItemOwned(item)) return false;
+            if (item == null || string.IsNullOrEmpty(tag)) return false;
+            if (!item.IsTag(tag)) return false;
+            if (item.IsTag("CONTAINER_TAG")) return false;
+            if (!GeneralHelper.IsItemOwned(item)) return false;
 
-                GameItem parent = inv == null ? null : inv.GetParentItem();
-                if (parent != null && !GeneralHelper.CanAddItemToInv(item, parent)) return false;
-                return true;
-            }
-            catch { return false; }
+            GameItem parent = inv == null ? null : inv.GetParentItem();
+            if (parent != null && !GeneralHelper.CanAddItemToInv(item, parent)) return false;
+            return true;
         }
 
         private static void RefreshFrom(GameInventory slotInv)
@@ -146,12 +142,8 @@ namespace DeepSpaceArcade
                 f.isExposable = false;       // 买家不会"揭穿"它
                 f.fakeCondition = cond;
                 f.realCondition = cond;      // 同一个对象，改一处即两边同步
-                try
-                {
-                    f.SetPublicDisplay(TextEmpty);
-                    f.SetActualDisplay(TextEmpty);
-                }
-                catch { }
+                f.SetPublicDisplay(TextEmpty);
+                f.SetActualDisplay(TextEmpty);
                 console.AddItemFeature(f);
             }
             catch (Exception e) { ArcLog.Error("console EnsureFeature failed", e); }
@@ -249,12 +241,8 @@ namespace DeepSpaceArcade
                     f.fakeCondition.modValue = modValue;
                     f.fakeCondition.modValueDisplay = modValue;
                 }
-                try
-                {
-                    f.SetPublicDisplay(text);
-                    f.SetActualDisplay(text);
-                }
-                catch { }
+                f.SetPublicDisplay(text);
+                f.SetActualDisplay(text);
             }
             catch (Exception e) { ArcLog.Error("console Apply failed", e); }
         }

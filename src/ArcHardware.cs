@@ -317,12 +317,7 @@ namespace DeepSpaceArcade
 
         internal static HwModel ModelOf(GameItem item)
         {
-            try
-            {
-                if (item == null) return null;
-                return ModelOfId(item.identifier);
-            }
-            catch { return null; }
+            return item == null ? null : ModelOfId(item.identifier);
         }
 
         internal static string HwKind(GameItem item)
@@ -447,12 +442,7 @@ namespace DeepSpaceArcade
 
         internal static void RegisterIntoLive()
         {
-            ModItemDirectory dir = _liveDir;
-            if (dir == null)
-            {
-                try { dir = UnityEngine.Object.FindObjectOfType<ModItemDirectory>(); }
-                catch { }
-            }
+            ModItemDirectory dir = _liveDir ?? UnityEngine.Object.FindObjectOfType<ModItemDirectory>();
             if (dir == null)
             {
                 ArcLog.Info("ArcHardware: ModItemDirectory 尚未就绪，等游戏载入后再注册");
@@ -562,31 +552,23 @@ namespace DeepSpaceArcade
 
             f.fakeCondition = fresh;                       // 未鉴定：看着是全新
             f.realCondition = refurbished ? worn : fresh;  // 真相
-            try
-            {
-                f.SetPublicDisplay("成色：全新件");
-                f.SetActualDisplay("成色：" + (refurbished ? "翻新件" : "全新件"));
-            }
-            catch { }
+            f.SetPublicDisplay("成色：全新件");
+            f.SetActualDisplay("成色：" + (refurbished ? "翻新件" : "全新件"));
             return f;
         }
 
         // ================================================================ 对外
         internal static bool IsHardware(GameItem item)
         {
-            try { return item != null && item.IsTag(TagHardware); } catch { return false; }
+            return item != null && item.IsTag(TagHardware);
         }
 
         /// <summary>分类看**恢复后的真实条件**，不看 _refurb 后缀，也不看公开文字。</summary>
         internal static bool IsRefurbished(GameItem item)
         {
-            try
-            {
-                if (item == null) return false;
-                ItemFeature f = item.FindItemFeatureByCategory(CategoryCondition);
-                return f != null && f.realCondition != null && f.realCondition.identifier == CondRefurb;
-            }
-            catch { return false; }
+            if (item == null) return false;
+            ItemFeature f = item.FindItemFeatureByCategory(CategoryCondition);
+            return f != null && f.realCondition != null && f.realCondition.identifier == CondRefurb;
         }
 
         /// <summary>
@@ -615,7 +597,7 @@ namespace DeepSpaceArcade
                 };
                 f.fakeCondition = fresh;
                 f.realCondition = fresh;
-                try { f.SetActualDisplay("成色：整备良品"); } catch { }
+                f.SetActualDisplay("成色：整备良品");
                 // 同一操作里把检视痕迹一并抹掉（整备良品 = 没有可指的破绽）
                 ArcInspect.ClearChecks(item);
                 ArcLog.Info("RepairToGood: 成色与检视证据已同步清空 " + item.identifier);

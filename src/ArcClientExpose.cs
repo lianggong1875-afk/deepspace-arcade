@@ -53,10 +53,8 @@ namespace DeepSpaceArcade
             try
             {
                 if (__instance == null) return;
-                string category = null;
-                string real = null;
-                try { category = __instance.category; } catch { }
-                try { real = __instance.realCondition == null ? null : __instance.realCondition.identifier; } catch { }
+                string category = __instance.category;
+                string real = __instance.realCondition == null ? null : __instance.realCondition.identifier;
 
                 string line = ArcClientExpose.LineFor(category, real);
                 if (line == null) return;                 // 不是我们的两类：原版怎么给就怎么给

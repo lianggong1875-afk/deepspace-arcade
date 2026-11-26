@@ -61,7 +61,7 @@ namespace DeepSpaceArcade
         // ================================================================ 题面查询
         internal static bool IsHardwareKind(GameItem item)
         {
-            try { return ArcHardware.IsHardware(item); } catch { return false; }
+            return ArcHardware.IsHardware(item);
         }
 
         /// <summary>
@@ -71,19 +71,15 @@ namespace DeepSpaceArcade
         /// </summary>
         internal static bool IsEvidenceFree(GameItem item)
         {
-            try
-            {
-                if (item == null) return false;
-                if (!ArcDiscs.IsDisc(item)) return false;
-                return ArcDiscs.TitleOf(item) == null;     // 空白盘：没有对应游戏，也没有真伪层
-            }
-            catch { return false; }
+            if (item == null) return false;
+            if (!ArcDiscs.IsDisc(item)) return false;
+            return ArcDiscs.TitleOf(item) == null;     // 空白盘：没有对应游戏，也没有真伪层
         }
 
         /// <summary>这件硬件有没有可用题面（资源齐全、型号认识）。</summary>
         internal static bool HasHardwareSheet(GameItem item)
         {
-            try { return ArcHardware.ModelOf(item) != null; } catch { return false; }
+            return ArcHardware.ModelOf(item) != null;
         }
 
         /// <summary>有效检查格数：光盘恒 5；硬件按型号表；认不出的型号返回 0。</summary>
@@ -250,8 +246,7 @@ namespace DeepSpaceArcade
 
         private static int SchemaVersionOf(GameItem item)
         {
-            try { return item.GetTagReadonly(ArcHardware.TagSchema).GetInt(); }
-            catch { return 0; }
+            return item == null ? 0 : item.GetTagReadonly(ArcHardware.TagSchema).GetInt();
         }
 
         /// <summary>
@@ -326,8 +321,7 @@ namespace DeepSpaceArcade
 
         private static string SafeId(GameItem item)
         {
-            try { return item == null ? "null" : (item.identifier ?? ""); }
-            catch { return "?"; }
+            return item == null ? "null" : (item.identifier ?? "");
         }
 
         /// <summary>FNV-1a —— 不能用 string.GetHashCode：它跨进程不稳定。</summary>
@@ -353,7 +347,7 @@ namespace DeepSpaceArcade
         {
             try
             {
-                PlayerStore store = PlayerStore.Instance;
+                PlayerStore store = ArcHost.Store;
                 if (store == null) return;
                 List<GameItem> items = store.CheckInventoryWithTag(ArcHardware.TagHardware);
                 if (items == null) return;
@@ -372,12 +366,8 @@ namespace DeepSpaceArcade
 
         internal static bool HasDefect(GameItem item, int index)
         {
-            try
-            {
-                if (item == null || index < 0 || index >= CheckCount) return false;
-                return item.GetTagReadonly(CheckTags[index]).GetInt() == TagDefect;
-            }
-            catch { return false; }
+            if (item == null || index < 0 || index >= CheckCount) return false;
+            return item.GetTagReadonly(CheckTags[index]).GetInt() == TagDefect;
         }
 
         internal static int DefectCount(GameItem item)
@@ -412,12 +402,8 @@ namespace DeepSpaceArcade
                     Sprite s;
                     if (mods[i].Sprites.TryGetValue(key, out s))
                     {
-                        try
-                        {
-                            if (s != null && s.texture != null && s.texture.filterMode != FilterMode.Point)
-                                s.texture.filterMode = FilterMode.Point;
-                        }
-                        catch { }
+                        if (s != null && s.texture != null && s.texture.filterMode != FilterMode.Point)
+                            s.texture.filterMode = FilterMode.Point;
                         return s;
                     }
                 }
@@ -459,35 +445,28 @@ namespace DeepSpaceArcade
 
         private static Sprite DiscWearSprite(GameItem item)
         {
-            try
+            if (item == null) return null;
+            ItemFeature f = item.FindItemFeatureByCategory(ArcDiscs.CategoryWear);
+            if (f != null && f.realCondition != null)
             {
-                ItemFeature f = item.FindItemFeatureByCategory(ArcDiscs.CategoryWear);
-                if (f != null && f.realCondition != null)
-                {
-                    if (f.realCondition.identifier == ArcDiscs.CondSecondhand) return ModSprite("gd_wear_used");
-                    if (f.realCondition.identifier == ArcDiscs.CondDamaged) return ModSprite("gd_wear_damaged");
-                }
+                if (f.realCondition.identifier == ArcDiscs.CondSecondhand) return ModSprite("gd_wear_used");
+                if (f.realCondition.identifier == ArcDiscs.CondDamaged) return ModSprite("gd_wear_damaged");
             }
-            catch { }
             return null;
         }
 
         private static string TitleKey(GameItem item)
         {
-            try
+            string id = item == null ? null : item.identifier;
+            if (string.IsNullOrEmpty(id)) return null;
+            if (id.StartsWith(ArcDiscs.PrefixGenuine)) return id.Substring(ArcDiscs.PrefixGenuine.Length);
+            if (id.StartsWith(ArcDiscs.PrefixPirate)) return id.Substring(ArcDiscs.PrefixPirate.Length);
+            if (ArcHardware.IsHardware(item) && id.Length > 3)
             {
-                string id = item.identifier;
-                if (string.IsNullOrEmpty(id)) return null;
-                if (id.StartsWith(ArcDiscs.PrefixGenuine)) return id.Substring(ArcDiscs.PrefixGenuine.Length);
-                if (id.StartsWith(ArcDiscs.PrefixPirate)) return id.Substring(ArcDiscs.PrefixPirate.Length);
-                if (ArcHardware.IsHardware(item))
-                {
-                    string k = id.Substring(3);                 // 去掉 "hw_"
-                    if (k.EndsWith("_refurb")) k = k.Substring(0, k.Length - 7);
-                    return k;
-                }
+                string k = id.Substring(3);                 // 去掉 "hw_"
+                if (k.EndsWith("_refurb")) k = k.Substring(0, k.Length - 7);
+                return k;
             }
-            catch { }
             return null;
         }
 
@@ -550,24 +529,15 @@ namespace DeepSpaceArcade
             //   large 挂 ribwichUILarge.transform.parent —— 那儿是 MagnifiyingGlasse/Mask，
             //   带 Unity 圆形 Mask，天然把大图裁成镜片形状，不需要我自己做遮罩。
             Transform smallParent = ui.panel.transform;
-            Transform largeParent = null;
-            try
-            {
-                if (ui.ribwichUILarge != null) largeParent = ui.ribwichUILarge.transform.parent;
-            }
-            catch { }
+            Transform largeParent = ui.ribwichUILarge != null ? ui.ribwichUILarge.transform.parent : null;
             if (largeParent == null) largeParent = smallParent;
 
             _small = MakeRoot("_ArcDiscItem", smallParent);
             _large = MakeRoot("_ArcDiscItemZoom", largeParent);
 
-            try
-            {
-                Transform lens = ui.magnifyingGlass == null ? null : ui.magnifyingGlass.transform;
-                if (lens != null && lens.parent == smallParent)
-                    _small.transform.SetSiblingIndex(lens.GetSiblingIndex());
-            }
-            catch { }
+            Transform lens = ui.magnifyingGlass == null ? null : ui.magnifyingGlass.transform;
+            if (lens != null && lens.parent == smallParent)
+                _small.transform.SetSiblingIndex(lens.GetSiblingIndex());
 
             _smallImgs = new Image[CheckCount + 2];
             _largeImgs = new Image[CheckCount + 2];
@@ -644,37 +614,28 @@ namespace DeepSpaceArcade
                 SetArt(_largeImgs[CheckCount + 1], wear);
 
                 // 放大镜是可拖动的，每次打开都摆回面板中心，保证镜片一定罩住物品
-                try
-                {
-                    InspectionUIManager uiG = InspectionUIManager.Instance;
-                    if (uiG != null && uiG.magnifyingGlass != null)
-                        uiG.magnifyingGlass.transform.localPosition = new Vector3(0f, 0f, 0f);
-                }
-                catch { }
+                InspectionUIManager ui = InspectionUIManager.Instance;
+                if (ui != null && ui.magnifyingGlass != null)
+                    ui.magnifyingGlass.transform.localPosition = new Vector3(0f, 0f, 0f);
 
-                try
+                if (ui != null && ui.confrontTitleTMP != null)
                 {
-                    InspectionUIManager uiT = InspectionUIManager.Instance;
-                    if (uiT != null && uiT.confrontTitleTMP != null)
+                    string kind = isHw
+                        ? ArcTexts.HwKindTitle(model == null ? null : model.Kind)
+                        : "光盘检视";
+                    if (IsOwned(item))
                     {
-                        string kind = isHw
-                            ? ArcTexts.HwKindTitle(model == null ? null : model.Kind)
-                            : "光盘检视";
-                        if (IsOwned(item))
-                        {
-                            // 自己店里的货：这一格不是"对质"，是自检。标题换成自检并带一句提示；
-                            // 换货/关闭时 Hide() 会把原文本还回去。
-                            if (_title0 == null) _title0 = uiT.confrontTitleTMP.text;
-                            uiT.confrontTitleTMP.text = name + " · " + SelfCheckTitle + "\n" + SelfCheckHint;
-                        }
-                        else
-                        {
-                            _title0 = null;
-                            uiT.confrontTitleTMP.text = name + " · " + kind;
-                        }
+                        // 自己店里的货：这一格不是"对质"，是自检。标题换成自检并带一句提示；
+                        // 换货/关闭时 Hide() 会把原文本还回去。
+                        if (_title0 == null) _title0 = ui.confrontTitleTMP.text;
+                        ui.confrontTitleTMP.text = name + " · " + SelfCheckTitle + "\n" + SelfCheckHint;
+                    }
+                    else
+                    {
+                        _title0 = null;
+                        ui.confrontTitleTMP.text = name + " · " + kind;
                     }
                 }
-                catch { }
 
                 FillToggles(item);
                 ArcLog.Info("inspect: " + name + " defects=" + defects + "/" + slots);
@@ -687,12 +648,8 @@ namespace DeepSpaceArcade
             UnbindToggles();
             _current = null;
             RestoreTitle();
-            try
-            {
-                if (_small != null) _small.SetActive(false);
-                if (_large != null) _large.SetActive(false);
-            }
-            catch { }
+            if (_small != null) _small.SetActive(false);
+            if (_large != null) _large.SetActive(false);
         }
 
         // ================================================================ 自检文案与标题
@@ -708,12 +665,8 @@ namespace DeepSpaceArcade
             if (_title0 == null) return;
             string original = _title0;
             _title0 = null;
-            try
-            {
-                InspectionUIManager ui = InspectionUIManager.Instance;
-                if (ui != null && ui.confrontTitleTMP != null) ui.confrontTitleTMP.text = original;
-            }
-            catch { }
+            InspectionUIManager ui = InspectionUIManager.Instance;
+            if (ui != null && ui.confrontTitleTMP != null) ui.confrontTitleTMP.text = original;
         }
 
         // ================================================================ 疑点栏（原版控件）
@@ -757,35 +710,27 @@ namespace DeepSpaceArcade
                 return null;
             }
 
-            float y1, y5;
-            try
+            if (raw[0].transform is RectTransform rt1 && raw[4].transform is RectTransform rt5)
             {
-                y1 = ((RectTransform)raw[0].transform).anchoredPosition.y;
-                y5 = ((RectTransform)raw[4].transform).anchoredPosition.y;
+                if (rt1.anchoredPosition.y >= rt5.anchoredPosition.y) return raw;
+                Toggle[] rev = new Toggle[CheckCount];
+                for (int i = 0; i < CheckCount; i++) rev[i] = raw[CheckCount - 1 - i];
+                return rev;
             }
-            catch { return raw; }
-            if (y1 >= y5) return raw;
-
-            Toggle[] rev = new Toggle[CheckCount];
-            for (int i = 0; i < CheckCount; i++) rev[i] = raw[CheckCount - 1 - i];
-            return rev;
+            return raw;
         }
 
         private static TextMeshProUGUI LabelOf(Toggle t)
         {
             if (t == null) return null;
-            try
+            // 原版 Start() 就是取 toggle.transform.GetChild(1)
+            if (t.transform.childCount > 1)
             {
-                // 原版 Start() 就是取 toggle.transform.GetChild(1)
-                if (t.transform.childCount > 1)
-                {
-                    TextMeshProUGUI tmp = t.transform.GetChild(1).GetComponent<TextMeshProUGUI>();
-                    if (tmp != null) return tmp;
-                }
-                TextMeshProUGUI[] all = t.GetComponentsInChildren<TextMeshProUGUI>(true);
-                if (all != null && all.Length > 0) return all[all.Length - 1];
+                TextMeshProUGUI tmp = t.transform.GetChild(1).GetComponent<TextMeshProUGUI>();
+                if (tmp != null) return tmp;
             }
-            catch { }
+            TextMeshProUGUI[] all = t.GetComponentsInChildren<TextMeshProUGUI>(true);
+            if (all != null && all.Length > 0) return all[all.Length - 1];
             return null;
         }
 
@@ -802,16 +747,12 @@ namespace DeepSpaceArcade
                     if (t == null) continue;
                     TextMeshProUGUI tmp = LabelOf(t);
                     if (tmp != null && b.Text0 != null) tmp.text = b.Text0[i] ?? "";
-                    try { t.navigation = b.Nav0[i]; } catch { }
-                    try { t.interactable = b.Interact0[i]; } catch { }
-                    try { t.SetIsOnWithoutNotify(b.On0[i]); } catch { }
-                    try
-                    {
-                        if (b.Repositioned && b.Pos0 != null && t.transform is RectTransform)
-                            ((RectTransform)t.transform).anchoredPosition = b.Pos0[i];
-                    }
-                    catch { }
-                    try { t.gameObject.SetActive(b.Active0[i]); } catch { }
+                    if (b.Nav0 != null) t.navigation = b.Nav0[i];
+                    if (b.Interact0 != null) t.interactable = b.Interact0[i];
+                    if (b.On0 != null) t.SetIsOnWithoutNotify(b.On0[i]);
+                    if (b.Repositioned && b.Pos0 != null && t.transform is RectTransform rt)
+                        rt.anchoredPosition = b.Pos0[i];
+                    if (b.Active0 != null) t.gameObject.SetActive(b.Active0[i]);
                 }
             }
             catch (Exception e) { ArcLog.Warn("UnbindToggles 恢复原版控件时出错: " + e.Message); }
@@ -829,7 +770,7 @@ namespace DeepSpaceArcade
             string[] names = item == null ? null : NamesFor(item);
             if (IsEvidenceFree(item) || names == null || names.Length == 0)
             {
-                try { ui.confrontPanel.SetActive(false); } catch { }
+                ui.confrontPanel.SetActive(false);
                 if (item != null && !IsEvidenceFree(item))
                     ArcLog.Warn("疑点栏未展开：这件硬件没有可用题面，暂不能对质 " + SafeId(item));
                 return;
@@ -858,9 +799,9 @@ namespace DeepSpaceArcade
                 b.Nav0[i] = t.navigation;
                 TextMeshProUGUI tmp = LabelOf(t);
                 b.Text0[i] = tmp == null ? null : tmp.text;
-                try { b.Pos0[i] = ((RectTransform)t.transform).anchoredPosition; } catch { }
+                if (t.transform is RectTransform rt) b.Pos0[i] = rt.anchoredPosition;
                 // 先无回调清空（ResetAllConfrontToggle 会触发 onValueChanged，别用它）
-                try { t.SetIsOnWithoutNotify(false); } catch { }
+                t.SetIsOnWithoutNotify(false);
             }
 
             for (int i = 0; i < CheckCount; i++)
@@ -890,7 +831,7 @@ namespace DeepSpaceArcade
             // 绑定结果落一条日志：探针/回归据此核对"这件硬件的疑点栏到底是哪五项"，
             // 不必依赖 UI 查询的可见性时序。
             ArcLog.Info("toggles " + SafeId(item) + " -> " + string.Join("|", names));
-            try { ui.confrontPanel.SetActive(true); } catch { }
+            ui.confrontPanel.SetActive(true);
         }
 
         /// <summary>
@@ -939,16 +880,14 @@ namespace DeepSpaceArcade
             if (b == null) return picked;
             if (ui == null || b.Ui != ui) return picked;                  // 换过 manager
             if (!IsPanelOpen(ui)) return picked;                          // 面板已关闭
-            GameItem cur = null;
-            try { cur = ui.currentInspectingItem; } catch { }
+            GameItem cur = ui.currentInspectingItem;
             if (cur == null || cur != b.Item) return picked;              // 面板上已经是别的实例
             for (int i = 0; i < CheckCount; i++)
             {
                 if (i >= b.Count) continue;
                 Toggle t = b.Toggles[i];
                 if (t == null) continue;
-                bool live = false;
-                try { live = t.gameObject.activeInHierarchy && t.interactable; } catch { }
+                bool live = t.gameObject.activeInHierarchy && t.interactable;
                 picked[i] = live && t.isOn;
             }
             return picked;
@@ -962,8 +901,7 @@ namespace DeepSpaceArcade
 
         private static bool IsPanelOpen(InspectionUIManager ui)
         {
-            try { return ui != null && ui.panel != null && ui.panel.activeInHierarchy; }
-            catch { return false; }
+            return ui != null && ui.panel != null && ui.panel.activeInHierarchy;
         }
 
         /// <summary>
@@ -1141,8 +1079,7 @@ namespace DeepSpaceArcade
         /// <summary>这件货有没有可揭露的真实条件（版权/缺陷/成色）；卖家对质这一侧的口径。</summary>
         internal static bool HasRevealTargets(GameItem item)
         {
-            try { return RevealTargets(item == null ? null : item.itemFeatures).Count > 0; }
-            catch { return false; }
+            return item != null && RevealTargets(item.itemFeatures).Count > 0;
         }
 
         /// <summary>
@@ -1164,8 +1101,7 @@ namespace DeepSpaceArcade
             if (f.isDisabled) return false;
             if (!f.useCondition) return false;
 
-            ItemCondition real = null;
-            try { real = f.realCondition; } catch { return false; }
+            ItemCondition real = f.realCondition;
             if (real == null || string.IsNullOrEmpty(real.identifier)) return false;   // 真相缺失/异常：不写
 
             if (f.category.Equals(ArcDiscs.CategoryLicense))
@@ -1347,7 +1283,8 @@ namespace DeepSpaceArcade
         internal static bool? OwnershipOf(GameItem item)
         {
             if (item == null) return null;
-            try { return GeneralHelper.IsItemOwned(item); } catch { return null; }
+            try { return GeneralHelper.IsItemOwned(item); }
+            catch (Exception e) { ArcLog.Warn("OwnershipOf read failed: " + e.Message); return null; }
         }
 
         /// <summary>保守版：只有**读到且为真**才算自有；读失败 → 不拥有。用于卖家/自检分流与标题。</summary>
@@ -1361,13 +1298,15 @@ namespace DeepSpaceArcade
         internal static bool ItemLocked(GameItem item)
         {
             if (item == null) return true;
-            try { return GeneralHelper.IsItemLocked(item); } catch { return true; }
+            try { return GeneralHelper.IsItemLocked(item); }
+            catch (Exception e) { ArcLog.Warn("ItemLocked read failed: " + e.Message); return true; }
         }
 
         /// <summary>原版交易锁（<c>InspectionUIManager.IsConfrontLocked</c> → NegociationUIManager.IsTradeLocked）；读不到按"锁着"处理。</summary>
         internal static bool TradeLocked()
         {
-            try { return InspectionUIManager.IsConfrontLocked(); } catch { return true; }
+            try { return InspectionUIManager.IsConfrontLocked(); }
+            catch (Exception e) { ArcLog.Warn("TradeLocked read failed: " + e.Message); return true; }
         }
 
         /// <summary>
@@ -1396,13 +1335,9 @@ namespace DeepSpaceArcade
         internal static bool SelfCheckEligible(GameItem item)
         {
             if (item == null) return false;
-            try
-            {
-                if (IsEvidenceFree(item)) return false;
-                if (ArcHardware.IsHardware(item) && !HasHardwareSheet(item)) return false;
-                return HasSelfCheckRevealTargets(item);     // 精确门在这里面
-            }
-            catch { return false; }
+            if (IsEvidenceFree(item)) return false;
+            if (ArcHardware.IsHardware(item) && !HasHardwareSheet(item)) return false;
+            return HasSelfCheckRevealTargets(item);     // 精确门在这里面
         }
 
         /// <summary>
@@ -1433,8 +1368,7 @@ namespace DeepSpaceArcade
                 }
 
                 // 1) 宿主**实际正在检查**的实例必须就是这一件（public 字段，直接读，不反射）
-                GameItem inspecting = null;
-                try { inspecting = ui.currentInspectingItem; } catch { }
+                GameItem inspecting = ui.currentInspectingItem;
                 bool sameInstance = inspecting != null && ReferenceEquals(inspecting, item);
 
                 // 2) 会话绑在这件实例上
@@ -1507,168 +1441,4 @@ namespace DeepSpaceArcade
         }
     }
 
-    // ==================================================================== patches
-    [HarmonyPatch(typeof(InspectionUIManager), "OnInspectItem")]
-    internal static class ArcInspectPatch_OnInspectItem
-    {
-        private static void Postfix(InspectionUIManager __instance, GameItem gameItem)
-        {
-            try { ArcAppraisalPane.Ensure(__instance); }
-            catch (Exception e) { ArcLog.Warn("appraisal pane ensure failed: " + e.Message); }
-            try { ArcInspect.Show(gameItem); }
-            catch (Exception e) { ArcLog.Error("OnInspectItem postfix failed", e); }
-        }
-    }
-
-    [HarmonyPatch(typeof(InspectionUIManager), "CloseUI")]
-    internal static class ArcInspectPatch_CloseUI
-    {
-        private static void Postfix()
-        {
-            try { ArcInspect.Hide(); } catch (Exception e) { ArcLog.Error("CloseUI postfix failed", e); }
-        }
-    }
-
-    [HarmonyPatch(typeof(InspectionUIManager), "ResetUI")]
-    internal static class ArcInspectPatch_ResetUI
-    {
-        private static void Prefix()
-        {
-            try { ArcInspect.Hide(); } catch { }
-        }
-    }
-
-    /// <summary>
-    /// 对质按钮的入口。**只**在 Prefix 里分流，从不改原生交互本身。
-    ///
-    /// 原生 `InspectionUIManager.OnConfront`（共享 reference/Assembly-CSharp 第 323–328 行）在
-    /// **方法体内**第一句就拒绝「一处都没勾」：
-    ///   <c>if (IsConfrontLocked() || PlayerStore.Instance.currentClientInstance == null
-    ///        || currentInspectingItem == null || !IsAtLeastOneIssueSelected()) return;</c>
-    /// 但 Harmony 的 Prefix 在这句之前执行，所以零勾选时的点击（如果按钮本身可点）会先到我们这里。
-    ///
-    /// 由此推出两条边界，本批**刻意不改**原生交互：
-    ///   1. 自检允许「一处都没勾」提交（真无缺陷时这是玩家的明确结论），前提是 Prefix 真的收到了这次点击；
-    ///   2. 零勾选时确认按钮究竟可不可点，取决于实装 prefab 上 Button.interactable / Toggle 绑定，
-    ///      **离线无法断言，仍须真机 Unity 确认**。这里不猜、不为了绕开它去改原版按钮或
-    ///      IsAtLeastOneIssueSelected，也不拿一个等价的隐蔽调用替掉任何检测。
-    /// </summary>
-    [HarmonyPatch(typeof(InspectionUIManager), "OnConfront")]
-    internal static class ArcInspectPatch_OnConfront
-    {
-        private static bool Prefix()
-        {
-            try
-            {
-                InspectionUIManager ui = InspectionUIManager.Instance;
-                if (ui == null) return true;
-
-                // 以宿主正在检视的实例为准，不再相信一个可能已经过期的静态 Current
-                GameItem item = null;
-                try { item = ui.currentInspectingItem; } catch { }
-                if (item == null) item = ArcInspect.Current;
-                if (item == null) return true;
-                if (!ArcDiscs.IsDisc(item) && !ArcHardware.IsHardware(item)) return true;
-
-                // 交易已经锁定时原版自己会直接 return，交给它最稳
-                if (InspectionUIManager.IsConfrontLocked()) return true;
-
-                // 自己店里的货：在卖家流程**之前**分流到自检，且永不回落到卖家分支。
-                // （原版这里会直接把面板关掉，等于店主自己没法验自己的货。）
-                // 所有权三态：读到 true → 自检；读到 false → 卖家分支（原版语义）；
-                // **读不到 → 两条路都不进**（"未知"不是"可以写"，也不推定拥有）。
-                bool? owned = ArcInspect.OwnershipOf(item);
-                if (!owned.HasValue)
-                {
-                    ArcLog.Warn("confront skipped: 所有权读不到，既不进自检也不进卖家结算，不写任何东西 " + item.identifier);
-                    ui.CloseUI();
-                    return false;
-                }
-                if (owned.Value)
-                {
-                    return ArcInspect.SelfCheckFromUI(ui, item);
-                }
-
-                // 没有顾客在场就没有"对质"的对象。这一步必须在提交之前，
-                // 否则玩家独自一人也能把物品永久标成"已揭穿"，等于免费鉴定。
-                bool hasClient = false;
-                try
-                {
-                    hasClient = PlayerStore.Instance != null
-                             && PlayerStore.Instance.currentClientInstance != null;
-                }
-                catch { }
-                if (!hasClient)
-                {
-                    ArcLog.Info("confront skipped: no client present");
-                    ui.CloseUI();
-                    return false;
-                }
-
-                // 空白盘没有真伪可言
-                if (ArcInspect.IsEvidenceFree(item))
-                {
-                    ArcLog.Info("confront skipped: blank disc has no authenticity layer");
-                    ui.CloseUI();
-                    return false;
-                }
-
-                // 认不出的硬件型号（缺题面/缺资源）：保留原数据，明确不能对质
-                if (ArcHardware.IsHardware(item) && !ArcInspect.HasHardwareSheet(item))
-                {
-                    ArcLog.Warn("confront skipped: 这件硬件没有可用题面 " + item.identifier);
-                    ui.CloseUI();
-                    return false;
-                }
-
-                // 走到这里的一定是「别人的货」：所有权在上面已经分流给自检，
-                // 卖家对质这条原版路径保持原样（不在这里再判一次所有权）。
-                // 已经揭穿过一次的，不再重进流程
-                bool confronted = false;
-                try { confronted = item.IsTag("ALREADY_CONFRONTED_TAG"); } catch { }
-                if (confronted)
-                {
-                    ArcLog.Info("confront skipped: already confronted");
-                    ui.CloseUI();
-                    return false;
-                }
-
-                // 会话必须绑在这件实例上；万一没绑上，就按这件实例重铺一遍疑点栏
-                if (!ArcInspect.SessionBoundTo(ui, item))
-                {
-                    ArcLog.Warn("confront: 会话与当前实例不一致，重新绑定 " + item.identifier);
-                    ArcInspect.Show(item);
-                }
-
-                // 一处疑点都没勾 = 没有指控。原版这时也会直接 return；
-                // 若不拦，就会被当成"冤枉好人"扣阵营声望，等于白白挨罚。
-                bool[] picked = ArcInspect.PickedFromUI(ui);
-                bool anyPicked = false;
-                for (int i = 0; i < picked.Length; i++)
-                    if (picked[i]) { anyPicked = true; break; }
-                if (!anyPicked)
-                {
-                    ArcLog.Info("confront skipped: no issue selected");
-                    ui.CloseUI();
-                    return false;
-                }
-
-                ArcInspect.ConfrontResult r = ArcInspect.SubmitConfront(item, picked);
-
-                Dialogue d = ArcInspect.BuildConfrontDialogue(item, r.Match);
-                if (d != null)
-                {
-                    try { DialogUIManager.Instance.StartDialogue(d); }
-                    catch (Exception de) { ArcLog.Warn("StartDialogue failed: " + de.Message); ui.CloseUI(); }
-                }
-                else ui.CloseUI();
-                return false;
-            }
-            catch (Exception e)
-            {
-                ArcLog.Error("OnConfront prefix failed", e);
-                return true;
-            }
-        }
-    }
 }

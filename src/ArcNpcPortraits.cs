@@ -117,14 +117,11 @@ namespace DeepSpaceArcade
         /// <summary>某个 key 是否已经在 SpriteDict 里可用。</summary>
         internal static bool Has(string key)
         {
-            try
-            {
-                return !string.IsNullOrEmpty(key) && SpriteDict.Instance != null
-                       && SpriteDict.Instance.spriteDictionary != null
-                       && SpriteDict.Instance.spriteDictionary.ContainsKey(key)
-                       && SpriteDict.Instance.spriteDictionary[key] != null;
-            }
-            catch { return false; }
+            return !string.IsNullOrEmpty(key)
+                && SpriteDict.Instance != null
+                && SpriteDict.Instance.spriteDictionary != null
+                && SpriteDict.Instance.spriteDictionary.TryGetValue(key, out Sprite sp)
+                && sp != null;
         }
 
         /// <summary>从一组 key 里随机挑一张**确实可用**的；一张都没有返回 null（调用方回退原版）。</summary>
@@ -139,8 +136,7 @@ namespace DeepSpaceArcade
                 usable.Add(keys[i]);
             }
             if (usable == null || usable.Count == 0) return null;
-            int idx = 0;
-            try { idx = UnityEngine.Random.Range(0, usable.Count); } catch { }
+            int idx = UnityEngine.Random.Range(0, usable.Count);
             if (idx < 0 || idx >= usable.Count) idx = 0;
             return usable[idx];
         }

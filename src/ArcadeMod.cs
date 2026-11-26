@@ -47,11 +47,27 @@ namespace DeepSpaceArcade
 
         public void OnDisable()
         {
+            if (_hookedLoaded)
+            {
+                ModHook.OnGameLoadedNormal -= OnGameLoaded;
+                _hookedLoaded = false;
+            }
+            _registered = false;
+            ArcInspect.Hide();
+            ArcBurnerAnim.Clear();
             ArcLog.Info("OnDisable");
         }
 
         public void HotReloadPrepare()
         {
+            if (_hookedLoaded)
+            {
+                ModHook.OnGameLoadedNormal -= OnGameLoaded;
+                _hookedLoaded = false;
+            }
+            _registered = false;
+            ArcInspect.Hide();
+            ArcBurnerAnim.Clear();
             ArcPortrait.Invalidate();
             ArcLog.Info("HotReloadPrepare");
         }

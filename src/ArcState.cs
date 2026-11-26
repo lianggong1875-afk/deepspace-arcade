@@ -65,16 +65,12 @@ namespace DeepSpaceArcade
         /// </summary>
         internal static string Read()
         {
-            try
+            PlayerStore store = ArcHost.Store;
+            if (store != null && store.itemDisplayNameCache != null)
             {
-                PlayerStore store = PlayerStore.Instance;
-                if (store != null && store.itemDisplayNameCache != null)
-                {
-                    string value;
-                    if (store.itemDisplayNameCache.TryGetValue(Key, out value)) return value ?? "";
-                }
+                string value;
+                if (store.itemDisplayNameCache.TryGetValue(Key, out value)) return value ?? "";
             }
-            catch (Exception e) { ArcLog.Error("arcade state read failed", e); }
             return "";
         }
 
@@ -244,7 +240,7 @@ namespace DeepSpaceArcade
 
         private static bool Write(string next)
         {
-            PlayerStore store = PlayerStore.Instance;
+            PlayerStore store = ArcHost.Store;
             if (store == null || store.itemDisplayNameCache == null)
             {
                 ArcLog.Warn("arcade state write skipped: PlayerStore not ready");

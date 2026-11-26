@@ -74,14 +74,10 @@ namespace DeepSpaceArcade
         /// <summary>柜台上这位是不是银狼（三分支之一）。</summary>
         internal static StoreClient CurrentBlueprint()
         {
-            try
-            {
-                PlayerStore ps = PlayerStore.Instance;
-                if (ps == null || ps.currentClientInstance == null) return null;
-                StoreClient bp = ps.currentClientInstance.GetClientBlueprint();
-                return (bp != null && IsOurs(bp.identifier)) ? bp : null;
-            }
-            catch { return null; }
+            PlayerStore ps = ArcHost.Store;
+            if (ps == null || ps.currentClientInstance == null) return null;
+            StoreClient bp = ps.currentClientInstance.GetClientBlueprint();
+            return (bp != null && IsOurs(bp.identifier)) ? bp : null;
         }
 
         internal static bool IsCurrentOurs()
@@ -161,13 +157,9 @@ namespace DeepSpaceArcade
                 // 被霰弹枪指着：台词交给原版的拔枪反应播（时机由游戏掌握，不会和别的事件抢对话框）
                 c.unholsterDialogue = (Func<Dialogue>)(() =>
                 {
-                    try
-                    {
-                        string line = ArcSilverWolfLines.PickLine(ArcSilverWolfLines.ShotgunAfraidLines);
-                        if (string.IsNullOrEmpty(line)) return null;
-                        return new Dialogue().SetText(c.displayName, line);
-                    }
-                    catch { return null; }
+                    string line = ArcSilverWolfLines.PickLine(ArcSilverWolfLines.ShotgunAfraidLines);
+                    if (string.IsNullOrEmpty(line)) return null;
+                    return new Dialogue().SetText(c.displayName, line);
                 });
 
                 ArcLog.Info("silver wolf expression attached: " + c.identifier);
@@ -303,12 +295,8 @@ namespace DeepSpaceArcade
         {
             get
             {
-                try
-                {
-                    StoreClient bp = CurrentBlueprint();
-                    return bp != null && ReferenceEquals(bp, _dealtClient);
-                }
-                catch { return false; }
+                StoreClient bp = CurrentBlueprint();
+                return bp != null && ReferenceEquals(bp, _dealtClient);
             }
         }
 
@@ -331,24 +319,19 @@ namespace DeepSpaceArcade
         /// <summary>当前这位是不是刚被霰弹枪打死 / 正在被治安带走。</summary>
         internal static bool IsClientShotDead()
         {
-            try
-            {
-                StoreUIManager ui = StoreUIManager.Instance;
-                if (ui != null && ui.isShot) return true;
-                PlayerStore ps = PlayerStore.Instance;
-                if (ps != null && ps.isClientBeingArrested) return true;
+            StoreUIManager ui = StoreUIManager.Instance;
+            if (ui != null && ui.isShot) return true;
+            PlayerStore ps = ArcHost.Store;
+            if (ps != null && ps.isClientBeingArrested) return true;
 
-                if (_shotDeadClient != null)
-                {
-                    StoreClientInstance cur = ps == null ? null : ps.currentClientInstance;
-                    if (cur == null) return true;
-                    StoreClient bp = null;
-                    try { bp = cur.GetClientBlueprint(); } catch { }
-                    if (bp == null || ReferenceEquals(bp, _shotDeadClient)) return true;
-                }
-                return false;
+            if (_shotDeadClient != null)
+            {
+                StoreClientInstance cur = ps == null ? null : ps.currentClientInstance;
+                if (cur == null) return true;
+                StoreClient bp = cur.GetClientBlueprint();
+                if (bp == null || ReferenceEquals(bp, _shotDeadClient)) return true;
             }
-            catch { return false; }
+            return false;
         }
 
         // ================================================================ 空手离开
@@ -372,12 +355,8 @@ namespace DeepSpaceArcade
                 d.SetText(ArcSilverWolfLines.DisplayName, line);
 
                 // 已经在屏幕上播着同一句就不要再起一次
-                try
-                {
-                    Dialogue cur = DialogUIManager.Instance == null ? null : DialogUIManager.Instance.currentDialog;
-                    if (cur != null && cur.plainText == line) return true;
-                }
-                catch { }
+                Dialogue cur = DialogUIManager.Instance == null ? null : DialogUIManager.Instance.currentDialog;
+                if (cur != null && cur.plainText == line) return true;
 
                 bool started = DialogUIManager.Instance.StartDialogue(d, forcedStart: true);
                 ArcLog.Info("silver wolf empty-leave line started=" + started);
@@ -406,12 +385,8 @@ namespace DeepSpaceArcade
                 if (string.IsNullOrEmpty(line)) return true;
 
                 // 原版 allDoneDialogue 播的可能就是这一句，已经说过就不再重复
-                try
-                {
-                    Dialogue cur = DialogUIManager.Instance == null ? null : DialogUIManager.Instance.currentDialog;
-                    if (cur != null && cur.plainText == line) return true;
-                }
-                catch { }
+                Dialogue cur = DialogUIManager.Instance == null ? null : DialogUIManager.Instance.currentDialog;
+                if (cur != null && cur.plainText == line) return true;
 
                 Dialogue d = new Dialogue().SetText(ArcSilverWolfLines.DisplayName, line);
                 bool started = DialogUIManager.Instance.StartDialogue(d, forcedStart: true);
@@ -451,7 +426,7 @@ namespace DeepSpaceArcade
                 if (__instance == null || !ArcExpressions.IsOurs(__instance.identifier)) return true;
 
                 // 业务全部完成 → 交给原版播 allDoneDialogue（本模组已在它身上挂了表情与台词）
-                PlayerStore ps = PlayerStore.Instance;
+                PlayerStore ps = ArcHost.Store;
                 if (ps != null && ps.currentClientInstance != null
                     && StoreClientInstance.IsClientBusinessDone(ps.currentClientInstance))
                     return true;
@@ -546,8 +521,8 @@ namespace DeepSpaceArcade
                 if (!ArcExpressions.IsCurrentOurs()) return true;
                 if (ArcExpressions.IsClientShotDead()) return true;
                 if (ArcExpressions.EmptyLeavePending) return true;      // 我们自己发起的那次，放行
-                if (PlayerStore.Instance == null ||
-                    PlayerStore.Instance.storeState != PlayerStore.StoreState.OPEN) return true;
+                PlayerStore ps = ArcHost.Store;
+                if (ps == null || ps.storeState != PlayerStore.StoreState.OPEN) return true;
 
                 // 首次引导那位没有"离开台词"（她讲完教程自己走），交给原版遣散即可
                 StoreClient bpNow = ArcExpressions.CurrentBlueprint();
@@ -570,7 +545,7 @@ namespace DeepSpaceArcade
                     {
                         try
                         {
-                            PlayerStore.Instance.DismissCurrentClient(callNextWhenPossible, right, interruptDialog);
+                            ArcHost.Store?.DismissCurrentClient(callNextWhenPossible, right, interruptDialog);
                         }
                         catch (Exception e) { ArcLog.Error("silver wolf delayed dismiss failed", e); }
                     }));

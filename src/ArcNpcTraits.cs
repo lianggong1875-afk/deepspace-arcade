@@ -78,9 +78,7 @@ namespace DeepSpaceArcade
         internal static bool CanSee(Eye eye, ItemFeature feature)
         {
             if (feature == null) return false;
-            string category = null;
-            try { category = feature.category; } catch { return false; }
-            return CanSeeCategory(eye, category);
+            return CanSeeCategory(eye, feature.category);
         }
 
         /// <summary>
@@ -134,7 +132,11 @@ namespace DeepSpaceArcade
                     if (vanilla != null && vanilla(feature, client)) return true;
                     return CanSee(eye, feature);
                 }
-                catch { return false; }
+                catch (Exception e)
+                {
+                    ArcLog.Error("ArcNpcTraits.Wrap failed", e);
+                    return false;
+                }
             };
         }
 

@@ -58,12 +58,7 @@ namespace DeepSpaceArcade
 
         internal static void RegisterIntoLive()
         {
-            ModItemDirectory dir = _liveDir;
-            if (dir == null)
-            {
-                try { dir = UnityEngine.Object.FindObjectOfType<ModItemDirectory>(); }
-                catch { }
-            }
+            ModItemDirectory dir = _liveDir ?? UnityEngine.Object.FindObjectOfType<ModItemDirectory>();
             if (dir == null) { ArcLog.Info("ArcRefurbish: ModItemDirectory 尚未就绪"); return; }
             _liveDir = dir;
             RegisterEntries(dir);
@@ -95,7 +90,7 @@ namespace DeepSpaceArcade
             ArcTypes.Set(item, ArcTypes.Tool);
             // 显式声明占格：贴图是 32x32（16px 网格 = 2x2），
             // 万一以后重画图标把边缘画空了，也不至于变成"没有格子"的物品。
-            try { item.SetShape(new GridShapeBuilder().SetDataFill(2, 2, 1)); } catch { }
+            item.SetShape(new GridShapeBuilder().SetDataFill(2, 2, 1));
 
             item.mayThisTargetItemFunc = (GameItem s, GameItem t) => CanRefurbishTarget(t);
             item.canThisTargetItemFunc = (GameItem s, GameItem t) => CanRefurbishTarget(t);
@@ -122,14 +117,10 @@ namespace DeepSpaceArcade
         /// <summary>只对"玩家拥有的翻新硬件"生效：全新件和整备良品不该被白吃一件耗材。</summary>
         internal static bool CanRefurbishTarget(GameItem target)
         {
-            try
-            {
-                if (target == null) return false;
-                if (!ArcHardware.IsHardware(target)) return false;
-                if (!ArcHardware.IsRefurbished(target)) return false;
-                return GeneralHelper.IsItemOwned(target);
-            }
-            catch { return false; }
+            if (target == null) return false;
+            if (!ArcHardware.IsHardware(target)) return false;
+            if (!ArcHardware.IsRefurbished(target)) return false;
+            return GeneralHelper.IsItemOwned(target);
         }
 
         // ================================================================ 光盘修复膏
@@ -144,7 +135,7 @@ namespace DeepSpaceArcade
             item.flavorText = ArcTexts.F(IdDiscPolish);
             item.unitValue = DiscPolishValue;
             ArcTypes.Set(item, ArcTypes.Tool);
-            try { item.SetShape(new GridShapeBuilder().SetDataFill(2, 2, 1)); } catch { }
+            item.SetShape(new GridShapeBuilder().SetDataFill(2, 2, 1));
 
             item.mayThisTargetItemFunc = (GameItem s, GameItem t) => CanPolishTarget(t);
             item.canThisTargetItemFunc = (GameItem s, GameItem t) => CanPolishTarget(t);
@@ -171,26 +162,18 @@ namespace DeepSpaceArcade
         /// <summary>只对"玩家拥有的、有磨损的游戏光盘"生效（一手盘、空白盘都不吃耗材）。</summary>
         internal static bool CanPolishTarget(GameItem target)
         {
-            try
-            {
-                if (target == null) return false;
-                if (!ArcDiscs.IsDisc(target)) return false;
-                if (target.identifier == ArcDiscs.IdBlank) return false;
-                if (ArcDiscs.WearLevelOf(target) <= 0) return false;
-                return GeneralHelper.IsItemOwned(target);
-            }
-            catch { return false; }
+            if (target == null) return false;
+            if (!ArcDiscs.IsDisc(target)) return false;
+            if (target.identifier == ArcDiscs.IdBlank) return false;
+            if (ArcDiscs.WearLevelOf(target) <= 0) return false;
+            return GeneralHelper.IsItemOwned(target);
         }
 
         // ================================================================ 共用
         private static void PlaySound(string id)
         {
-            try
-            {
-                if (AudioManager.Instance != null && !string.IsNullOrEmpty(id))
-                    AudioManager.Instance.Play3(id);
-            }
-            catch { }
+            if (AudioManager.Instance != null && !string.IsNullOrEmpty(id))
+                AudioManager.Instance.Play3(id);
         }
 
         /// <summary>消耗一件：叠放数量大于 1 时先减数量，否则整件销毁（原版消耗品同款做法）。</summary>

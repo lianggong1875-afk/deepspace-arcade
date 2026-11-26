@@ -27,19 +27,15 @@ namespace DeepSpaceArcade
 
         private void LateUpdate()
         {
-            try
-            {
-                if (target == null || lens == null) return;
-                Vector3 lensPos = lens.position;
-                Vector3 want = lensPos + zoom * (target.position - lensPos);
-                want.z = target.position.z;
-                transform.position = want;
+            if (target == null || lens == null) return;
+            Vector3 lensPos = lens.position;
+            Vector3 want = lensPos + zoom * (target.position - lensPos);
+            want.z = target.position.z;
+            transform.position = want;
 
-                float parentScale = transform.parent == null ? 1f : transform.parent.lossyScale.x;
-                float k = parentScale == 0f ? zoom : zoom * target.lossyScale.x / parentScale;
-                transform.localScale = new Vector3(k, k, 1f);
-            }
-            catch { }
+            float parentScale = transform.parent == null ? 1f : transform.parent.lossyScale.x;
+            float k = parentScale == 0f ? zoom : zoom * target.lossyScale.x / parentScale;
+            transform.localScale = new Vector3(k, k, 1f);
         }
     }
 }

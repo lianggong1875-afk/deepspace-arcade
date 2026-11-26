@@ -92,9 +92,9 @@ namespace DeepSpaceArcade
             MarkSpriteChanged(item);
 
             Rect rect = sp.rect;
-            int grid = 16;
-            try { grid = UISettings.current.gridSize; } catch { }
-            if (grid <= 0) grid = 16;
+            int grid = UISettings.current != null && UISettings.current.gridSize > 0
+                ? UISettings.current.gridSize
+                : 16;
 
             int w = (int)rect.width / grid;
             int h = (int)rect.height / grid;
@@ -191,6 +191,7 @@ namespace DeepSpaceArcade
         /// <summary>spriteChanged 是 protected 的脏标记，反射置一次，让已存在的 UI 元素也刷新。</summary>
         private static void MarkSpriteChanged(GameItem item)
         {
+            if (item == null) return;
             try
             {
                 if (_spriteChanged == null)
@@ -201,7 +202,7 @@ namespace DeepSpaceArcade
                 if (_spriteChanged != null && _spriteChanged.CanWrite)
                     _spriteChanged.SetValue(item, true, null);
             }
-            catch { }
+            catch (Exception e) { ArcLog.Warn("MarkSpriteChanged failed: " + e.Message); }
         }
     }
 }

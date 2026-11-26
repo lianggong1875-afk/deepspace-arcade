@@ -759,6 +759,20 @@ Studio 要接管写图必须 `acquire` 开会话，而它只能通过 `ModHelper
 
 ### 16.5 下一步
 
-- [ ] 批准并装 `t42studio` → 看 Studio「人物来源」里 8 NPC + 银狼四态是否都归到「深空电玩」、角色计数是否上涨
-- [ ] 群友模组的差分（`shuangluoluo_*` / `siren_*`）同样能用一个声明方法修好，等确认要不要一起做
-- [ ] 立绘引擎经验库 12 号还没写，`缓存文件夹\decomp\PortraitStudio`（1.65 MB）暂留
+- [ ] 批准并装最新版 `DeepSpaceArcade.dll` → 看 Studio「人物来源」里 8 NPC + 银狼四态是否都归到「深空电玩」、角色计数是否上涨
+- [x] 群友模组的差分（`shuangluoluo_*` / `siren_*`）已按同款 IL 声明补齐（见《可能是群友》`src/DspPortraitDeclaration.cs`）
+- [x] 立绘引擎经验库 12 号（及 13/14 号 + 模板包 + `probably-stolen-moddev` 技能）已全部蒸馏落地
+
+## 17. 按蒸馏规范重构收口（去石山、统一守卫、拆出补丁文件）
+
+对照本次蒸馏落地的 `probably-stolen-moddev` 技能与 `AGENTS.md` 硬规范，完成全项目源码体检与清理：
+
+1. **新增统一宿主守卫 `src/ArcHost.cs`**：提供 `ArcHost.Store`（先判 `PlayerStore.HasInstance`）、`IsStoreReady`（标准五层就绪链）、`Day()` 与 `IsDestroyedUnity()`，消除 7 个文件里对 `PlayerStore.Instance` 的裸读取；
+2. **Patch 与逻辑分离**：从 `ArcMachines.cs`（770 行）拆出 `src/ArcMachinesPatches.cs`（`ArcBurnerAnim` + 4 个 Harmony Patch），从 `ArcInspect.cs`（1674 行）拆出 `src/ArcInspectPatches.cs`（4 个 `InspectionUIManager` Patch），同时清理 `ArcDiscOrientation.cs` 落点校验为引用比较 `item.parentInventory == inv`；
+3. **清理 160 处内部静默 `catch { }`**：逐文件改为显式判空检查；只在 Unity 回调边界、Harmony 入口、外部磁盘 IO 与真机锁读取处保留 `catch` 并补充日志；
+4. **生命周期成对收口**：`ArcadeMod.OnDisable()` / `HotReloadPrepare()` 补全 `ModHook.OnGameLoadedNormal` 解绑、`ArcInspect.Hide()` 与 `ArcBurnerAnim.Clear()`；
+5. **验收**：
+   - 开发版 `build/latest/DeepSpaceArcade.dll`（44 源文件）：0 警告 0 错误，SHA256 `7DCDB4E11831BB03F3124E81E5DC822301688BD99E9167F792CBE5F168624E75`
+   - 公开版 `build/public/DeepSpaceArcade.dll`（44 源文件）：0 警告 0 错误，SHA256 `BF4C90174428B66E6A9A9BBFBE3BA2B46B3421DB4BD160D70FD4638A1B1E8B17`，`ModScanner` 扫描 **`Refused: False`，`Capabilities` 空**
+   - 离线回归 `Run-Regression.ps1`：`appraisal` 142/142 + `texts` 28/28 = **170 断言全绿**
+   - `ilspycmd` 核对 `ArcPortraitDeclaration`：12 个 `ldstr + stfld` 完整保留。

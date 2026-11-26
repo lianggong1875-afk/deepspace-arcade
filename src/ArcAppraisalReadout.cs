@@ -52,8 +52,7 @@ namespace DeepSpaceArcade
             if (item == null) return false;
             try
             {
-                string id = null;
-                try { id = item.identifier; } catch { }
+                string id = item.identifier;
                 if (string.IsNullOrEmpty(id)) return false;
                 if (TryDescribeDisc(item, id, out report)) return true;
                 if (TryDescribeHardware(item, id, out report)) return true;
@@ -128,17 +127,13 @@ namespace DeepSpaceArcade
         /// </summary>
         private static void DescribeLabel(ItemFeature feature, string realId, AppraisalReport r)
         {
-            try
-            {
-                if (feature == null || feature.fakeCondition == null) return;
-                string fakeId = feature.fakeCondition.identifier;
-                if (string.IsNullOrEmpty(fakeId)) return;
-                if (string.Equals(fakeId, realId, StringComparison.Ordinal)) return;
-                r.PrintedZh = ConditionWord(fakeId, true);
-                r.PrintedEn = ConditionWord(fakeId, false);
-                r.PrintedDiffers = r.PrintedZh != null;
-            }
-            catch { }
+            if (feature == null || feature.fakeCondition == null) return;
+            string fakeId = feature.fakeCondition.identifier;
+            if (string.IsNullOrEmpty(fakeId)) return;
+            if (string.Equals(fakeId, realId, StringComparison.Ordinal)) return;
+            r.PrintedZh = ConditionWord(fakeId, true);
+            r.PrintedEn = ConditionWord(fakeId, false);
+            r.PrintedDiffers = r.PrintedZh != null;
         }
 
         /// <summary>条件标识 → 人话（不认识就返回 null，不硬翻）。</summary>
@@ -155,17 +150,13 @@ namespace DeepSpaceArcade
         /// <summary>盘面成色（同样只读 realCondition；不认识就不显示）。</summary>
         private static void DescribeWear(GameItem item, AppraisalReport r)
         {
-            try
-            {
-                ItemFeature feature = FindFeature(item, ArcDiscs.CategoryWear);
-                if (!Usable(feature)) return;
-                string id = feature.realCondition.identifier;
-                if (string.Equals(id, ArcDiscs.CondFirsthand, StringComparison.Ordinal)) { r.WearZh = "一手"; r.WearEn = "First-hand"; }
-                else if (string.Equals(id, ArcDiscs.CondSecondhand, StringComparison.Ordinal)) { r.WearZh = "二手"; r.WearEn = "Second-hand"; }
-                else if (string.Equals(id, ArcDiscs.CondDamaged, StringComparison.Ordinal)) { r.WearZh = "损坏"; r.WearEn = "Damaged"; }
-                else if (string.Equals(id, ArcDiscs.CondMint, StringComparison.Ordinal)) { r.WearZh = "完好如新"; r.WearEn = "Polished"; }
-            }
-            catch { }
+            ItemFeature feature = FindFeature(item, ArcDiscs.CategoryWear);
+            if (!Usable(feature)) return;
+            string id = feature.realCondition.identifier;
+            if (string.Equals(id, ArcDiscs.CondFirsthand, StringComparison.Ordinal)) { r.WearZh = "一手"; r.WearEn = "First-hand"; }
+            else if (string.Equals(id, ArcDiscs.CondSecondhand, StringComparison.Ordinal)) { r.WearZh = "二手"; r.WearEn = "Second-hand"; }
+            else if (string.Equals(id, ArcDiscs.CondDamaged, StringComparison.Ordinal)) { r.WearZh = "损坏"; r.WearEn = "Damaged"; }
+            else if (string.Equals(id, ArcDiscs.CondMint, StringComparison.Ordinal)) { r.WearZh = "完好如新"; r.WearEn = "Polished"; }
         }
 
         /// <summary>
@@ -174,19 +165,15 @@ namespace DeepSpaceArcade
         /// </summary>
         private static void CollectIssues(GameItem item, AppraisalReport r)
         {
-            try
+            int slots = ArcInspect.SlotCountOf(item);
+            string[] names = ArcInspect.NamesFor(item);
+            if (names == null || slots <= 0) return;
+            int count = Math.Min(slots, names.Length);
+            for (int i = 0; i < count; i++)
             {
-                int slots = ArcInspect.SlotCountOf(item);
-                string[] names = ArcInspect.NamesFor(item);
-                if (names == null || slots <= 0) return;
-                int count = Math.Min(slots, names.Length);
-                for (int i = 0; i < count; i++)
-                {
-                    if (ArcInspect.HasDefect(item, i) && !string.IsNullOrEmpty(names[i])) r.Issues.Add(names[i]);
-                }
-                r.IssuesKnown = true;
+                if (ArcInspect.HasDefect(item, i) && !string.IsNullOrEmpty(names[i])) r.Issues.Add(names[i]);
             }
-            catch { }
+            r.IssuesKnown = true;
         }
 
         // ================================================================ 文案
@@ -303,8 +290,7 @@ namespace DeepSpaceArcade
         // ================================================================ 条件读取
         private static ItemFeature FindFeature(GameItem item, string category)
         {
-            try { return item.FindItemFeatureByCategory(category); }
-            catch { return null; }
+            return item == null || string.IsNullOrEmpty(category) ? null : item.FindItemFeatureByCategory(category);
         }
 
         /// <summary>条件必须真能用：存在、没被禁用、走条件、真相层有标识。</summary>
@@ -319,8 +305,7 @@ namespace DeepSpaceArcade
 
         private static bool ItemHasTag(GameItem item, string tag)
         {
-            try { return !string.IsNullOrEmpty(tag) && item.IsTag(tag); }
-            catch { return false; }
+            return item != null && !string.IsNullOrEmpty(tag) && item.IsTag(tag);
         }
     }
 }

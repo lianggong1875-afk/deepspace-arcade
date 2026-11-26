@@ -70,12 +70,8 @@ namespace DeepSpaceArcade
         internal static string Strip(ItemFeature f, string text)
         {
             if (f == null || string.IsNullOrEmpty(text)) return text;
-            try
-            {
-                if (!IsArcadeCategory(f.category)) return text;
-                return StripPercent(text);
-            }
-            catch { return text; }
+            if (!IsArcadeCategory(f.category)) return text;
+            return StripPercent(text);
         }
     }
 
@@ -84,7 +80,8 @@ namespace DeepSpaceArcade
     {
         private static void Postfix(ItemFeature __instance, ref string __result)
         {
-            try { __result = ArcFeatureDisplay.Strip(__instance, __result); } catch { }
+            try { __result = ArcFeatureDisplay.Strip(__instance, __result); }
+            catch (Exception e) { ArcLog.Error("GetPublicDisplay postfix failed", e); }
         }
     }
 
@@ -93,7 +90,8 @@ namespace DeepSpaceArcade
     {
         private static void Postfix(ItemFeature __instance, ref string __result)
         {
-            try { __result = ArcFeatureDisplay.Strip(__instance, __result); } catch { }
+            try { __result = ArcFeatureDisplay.Strip(__instance, __result); }
+            catch (Exception e) { ArcLog.Error("GetExposedString postfix failed", e); }
         }
     }
 }

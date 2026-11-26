@@ -111,7 +111,8 @@ namespace DeepSpaceArcade
             }
             if (!hasGame && !hasHw) return null;
 
-            PlayerStore store = PlayerStore.Instance;
+            PlayerStore store = ArcHost.Store;
+            if (store == null) return null;
             List<KeyValuePair<string, int>> merged = new List<KeyValuePair<string, int>>();
             List<KeyValuePair<string, int>> vanilla = store.GetTypesByValue(others, TypeHelper.MAJOR_TYPES_LIST);
             if (vanilla != null) merged.AddRange(vanilla);

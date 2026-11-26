@@ -69,12 +69,8 @@ namespace DeepSpaceArcade
         internal static bool IsVanillaType(string typeConst)
         {
             if (string.IsNullOrEmpty(typeConst)) return false;
-            try
-            {
-                List<string> all = TypeHelper.ALL_TYPES_LIST;
-                return all != null && all.Contains(typeConst);
-            }
-            catch { return false; }
+            List<string> all = TypeHelper.ALL_TYPES_LIST;
+            return all != null && all.Contains(typeConst);
         }
 
         /// <summary>

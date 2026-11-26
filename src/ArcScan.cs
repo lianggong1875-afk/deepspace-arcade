@@ -70,28 +70,21 @@ namespace DeepSpaceArcade
         private static List<GraphNodeStorage> Roots()
         {
             List<GraphNodeStorage> roots = new List<GraphNodeStorage>();
-            try
+            PlayerStore ps = ArcHost.Store;
+            // gridInv 是 private，公开入口是 GetStoreInventory()
+            if (ps != null) Add(roots, ps.GetStoreInventory());
+
+            EmporiumEntry e = EmporiumEntry.Instance;
+            if (e != null)
             {
-                PlayerStore ps = PlayerStore.Instance;
-                // gridInv 是 private，公开入口是 GetStoreInventory()
-                if (ps != null) Add(roots, ps.GetStoreInventory());
+                Add(roots, e.frontInvinvElement);
+                Add(roots, e.backInvinvElement);
+                Add(roots, e.backInvinvElementCounter);
+                Add(roots, e.invElement);
+                Add(roots, e.showcaseElement);
+                Add(roots, e.hiddenElement);
+                Add(roots, e.hirelingInv);
             }
-            catch { }
-            try
-            {
-                EmporiumEntry e = EmporiumEntry.Instance;
-                if (e != null)
-                {
-                    Add(roots, e.frontInvinvElement);
-                    Add(roots, e.backInvinvElement);
-                    Add(roots, e.backInvinvElementCounter);
-                    Add(roots, e.invElement);
-                    Add(roots, e.showcaseElement);
-                    Add(roots, e.hiddenElement);
-                    Add(roots, e.hirelingInv);
-                }
-            }
-            catch { }
             return roots;
         }
 

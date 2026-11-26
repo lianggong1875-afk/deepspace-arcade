@@ -35,7 +35,7 @@ namespace DeepSpaceArcade
 
         internal static bool IsUpright(GameItem item)
         {
-            try { return item != null && item.IsTag(TagUpright); } catch { return false; }
+            return item != null && item.IsTag(TagUpright);
         }
 
         private static void SafeToggle(GameItem item, GameInventory inv)
@@ -81,7 +81,7 @@ namespace DeepSpaceArcade
             try { left = GraphUtils.TryAcceptAll(inv, item); }
             catch (Exception e) { ArcLog.Error("TryAcceptAll after toggle failed", e); }
 
-            if (left != 0 || item.parentInventory == null)
+            if (left != 0 || item.parentInventory != inv)
             {
                 // 4) 放不回：还原朝向再放一次，保证物品不会凭空消失
                 ArcLog.Warn("toggle reverted: no room for the other orientation (left=" + left + ")");
@@ -89,7 +89,7 @@ namespace DeepSpaceArcade
                 try
                 {
                     int back = GraphUtils.TryAcceptAll(inv, item);
-                    if (back != 0 || item.parentInventory == null)
+                    if (back != 0 || item.parentInventory != inv)
                     {
                         // 原来的位置也被别的东西占了：先放进店里任意一格，
                         // 绝不能留下一个脱离库存图的孤儿物品
@@ -113,8 +113,7 @@ namespace DeepSpaceArcade
         /// </summary>
         private static string SpriteFor(GameItem item, bool upright)
         {
-            string id = null;
-            try { id = item.identifier; } catch { }
+            string id = item == null ? null : item.identifier;
             if (string.IsNullOrEmpty(id)) return null;
             if (id == ArcDiscs.IdBlank)
                 return upright ? "gd_up_blank" : "gd_blank";
@@ -151,14 +150,10 @@ namespace DeepSpaceArcade
         /// <summary>从物品 id 反推游戏 key（正版/盗版都能识别）。</summary>
         internal static string TitleKeyOf(GameItem item)
         {
-            try
-            {
-                string id = item.identifier;
-                if (string.IsNullOrEmpty(id)) return null;
-                if (id.StartsWith(ArcDiscs.PrefixGenuine)) return id.Substring(ArcDiscs.PrefixGenuine.Length);
-                if (id.StartsWith(ArcDiscs.PrefixPirate)) return id.Substring(ArcDiscs.PrefixPirate.Length);
-            }
-            catch { }
+            string id = item == null ? null : item.identifier;
+            if (string.IsNullOrEmpty(id)) return null;
+            if (id.StartsWith(ArcDiscs.PrefixGenuine)) return id.Substring(ArcDiscs.PrefixGenuine.Length);
+            if (id.StartsWith(ArcDiscs.PrefixPirate)) return id.Substring(ArcDiscs.PrefixPirate.Length);
             return null;
         }
     }

@@ -138,9 +138,7 @@ namespace DeepSpaceArcade
             bool spawned = false;
             try
             {
-                ModItemDirectory[] found = null;
-                try { found = UnityEngine.Object.FindObjectsOfType<ModItemDirectory>(true); }
-                catch { found = UnityEngine.Object.FindObjectsOfType<ModItemDirectory>(); }
+                ModItemDirectory[] found = UnityEngine.Object.FindObjectsOfType<ModItemDirectory>(true);
                 if (found != null)
                 {
                     for (int i = 0; i < found.Length; i++)
@@ -149,9 +147,7 @@ namespace DeepSpaceArcade
                         // 关键一步：场景里这个目录可能**根本没被 DirectoryMaster 收编**
                         // （AddDirectory 是按类型去重的，先来后到；换场景/热重载后新实例会被拒绝）。
                         // 没被收编时往里 Add 等于写进黑洞，所以先试着把它登记进目录表。
-                        bool newlyRegistered = false;
-                        try { newlyRegistered = DirectoryMaster.AddDirectory<GameItem>(found[i]); }
-                        catch { }
+                        bool newlyRegistered = DirectoryMaster.AddDirectory<GameItem>(found[i]);
                         if (AddTo(found[i])) sceneDirs++;
                         if (newlyRegistered) ArcLog.Info("registry: registered a live ModItemDirectory into DirectoryMaster");
                     }
@@ -170,7 +166,7 @@ namespace DeepSpaceArcade
                     ModItemDirectory fresh = SpawnDirectory();
                     if (fresh != null)
                     {
-                        try { DirectoryMaster.AddDirectory<GameItem>(fresh); } catch { }
+                        DirectoryMaster.AddDirectory<GameItem>(fresh);
                         AddTo(fresh);
                         spawned = true;
                     }
@@ -194,7 +190,7 @@ namespace DeepSpaceArcade
 
         private static bool HasProbeItem()
         {
-            try { return DirectoryMaster.Has<GameItem>(ArcDiscs.IdBlank); } catch { return false; }
+            return DirectoryMaster.Has<GameItem>(ArcDiscs.IdBlank);
         }
 
         /// <summary>造一个干净的物品目录宿主，让引擎把它收编进 DirectoryMaster。</summary>
@@ -225,20 +221,16 @@ namespace DeepSpaceArcade
         /// <summary>把之前调试期多造出来的目录宿主收掉（只留自己记着的那一个）。</summary>
         private static void CleanupSpawned()
         {
-            try
+            ModItemDirectory[] all = UnityEngine.Object.FindObjectsOfType<ModItemDirectory>(true);
+            if (all == null || all.Length == 0) return;
+            int kept = 0;
+            for (int i = 0; i < all.Length; i++)
             {
-                ModItemDirectory[] all = UnityEngine.Object.FindObjectsOfType<ModItemDirectory>(true);
-                if (all == null || all.Length == 0) return;
-                int kept = 0;
-                for (int i = 0; i < all.Length; i++)
-                {
-                    ModItemDirectory d = all[i];
-                    if (d == null || d.gameObject.name != "ArcadeRegistryDirectory") continue;
-                    if (ReferenceEquals(d, _spawned) && kept == 0) { kept = 1; continue; }
-                    UnityEngine.Object.Destroy(d.gameObject);
-                }
+                ModItemDirectory d = all[i];
+                if (d == null || d.gameObject.name != "ArcadeRegistryDirectory") continue;
+                if (ReferenceEquals(d, _spawned) && kept == 0) { kept = 1; continue; }
+                UnityEngine.Object.Destroy(d.gameObject);
             }
-            catch { }
         }
 
         private static bool AddTo(ItemDirectory dir)

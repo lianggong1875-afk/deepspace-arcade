@@ -119,13 +119,9 @@ namespace DeepSpaceArcade
         /// <summary>这个来客 id 是否已经登记进宿主来客表（没登记就别往原版入口返回它）。</summary>
         internal static bool IsRegistered(string identifier)
         {
-            if (string.IsNullOrEmpty(identifier)) return false;
-            try
-            {
-                return StoreClientListDict.storeClientDict != null
-                       && StoreClientListDict.storeClientDict.ContainsKey(identifier);
-            }
-            catch { return false; }
+            return !string.IsNullOrEmpty(identifier)
+                && StoreClientListDict.storeClientDict != null
+                && StoreClientListDict.storeClientDict.ContainsKey(identifier);
         }
 
         // ================================================================ 底盘
@@ -197,15 +193,10 @@ namespace DeepSpaceArcade
         /// <summary>指定立绘；没注册成功就随机，再不行退回原版散客。</summary>
         private static string Face(string prefer, bool buyer)
         {
-            try
-            {
-                if (!string.IsNullOrEmpty(prefer) && ArcNpcPortraits.Has(prefer)) return prefer;
-                string any = buyer ? ArcNpcPortraits.PickClient() : ArcNpcPortraits.PickSeller();
-                if (!string.IsNullOrEmpty(any)) return any;
-            }
-            catch { }
-            try { return SpriteDict.GetRandomScavSpriteName(); }
-            catch { return null; }
+            if (!string.IsNullOrEmpty(prefer) && ArcNpcPortraits.Has(prefer)) return prefer;
+            string any = buyer ? ArcNpcPortraits.PickClient() : ArcNpcPortraits.PickSeller();
+            if (!string.IsNullOrEmpty(any)) return any;
+            return SpriteDict.Instance != null ? SpriteDict.GetRandomScavSpriteName() : null;
         }
 
         /// <summary>开场白 + 收场动作。四情境台词见 <see cref="ArcClientLines"/>。</summary>
@@ -219,8 +210,7 @@ namespace DeepSpaceArcade
         /// <summary>开局天赋「下层区旧货鉴定人」是否生效 —— 生效时卖家带来的货成色更好。</summary>
         private static bool AppraiserPerkActive()
         {
-            try { return StartingPerk.IsPerkActive(ArcPerks.IdAppraiser); }
-            catch { return false; }
+            return StartingPerk.IsPerkActive(ArcPerks.IdAppraiser);
         }
 
         // ================================================================ 买家
@@ -239,13 +229,8 @@ namespace DeepSpaceArcade
             string hot = ArcRelease.CurrentTitleName();
             if (!string.IsNullOrEmpty(hot))
             {
-                string hint = null;
-                try
-                {
-                    string raw = ArcSilverWolfLines.PickLine(ArcSilverWolfLines.BuyerHotTitleHints);
-                    if (!string.IsNullOrEmpty(raw)) hint = string.Format(raw, hot);
-                }
-                catch { hint = null; }
+                string raw = ArcSilverWolfLines.PickLine(ArcSilverWolfLines.BuyerHotTitleHints);
+                string hint = !string.IsNullOrEmpty(raw) ? string.Format(raw, hot) : null;
                 if (!string.IsNullOrEmpty(hint)) d = d.NextDialogue().SetText(c.displayName, hint);
                 // premiumBuy 是原版"买家溢价收购"标记
                 c.clientItemFeatureBuying.Add("premiumBuy");
@@ -527,7 +512,9 @@ namespace DeepSpaceArcade
         private static void Place(string identifier)
         {
             if (string.IsNullOrEmpty(identifier)) return;
-            try { PlayerStore.Instance.AddDirectSellingItemToTable(identifier, isOwend: false); }
+            PlayerStore store = ArcHost.Store;
+            if (store == null) return;
+            try { store.AddDirectSellingItemToTable(identifier, isOwend: false); }
             catch (Exception e) { ArcLog.Error("seller place failed: " + identifier, e); }
         }
     }

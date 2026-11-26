@@ -139,9 +139,9 @@ namespace DeepSpaceArcade
         {
             try
             {
-                PlayerStore ps = PlayerStore.Instance;
+                PlayerStore ps = ArcHost.Store;
                 if (ps == null) return;
-                int day = StoreStation.GetDayCounter();
+                int day = ArcHost.Day(0);
                 if (day < 1) return;
                 if (IsAtCounter(ArcSilverWolfLines.ClientIdIntro)) return;
                 if (QueueContains(ArcSilverWolfLines.ClientIdIntro)) return;
@@ -158,40 +158,27 @@ namespace DeepSpaceArcade
 
         private static bool QueueContains(string id)
         {
-            try
-            {
-                PlayerStore ps = PlayerStore.Instance;
-                if (ps == null || ps.futurStoreClientIdQueue == null) return false;
-                return ps.futurStoreClientIdQueue.Contains(id);
-            }
-            catch { return false; }
+            PlayerStore ps = ArcHost.Store;
+            return ps != null && ps.futurStoreClientIdQueue != null && ps.futurStoreClientIdQueue.Contains(id);
         }
 
         private static bool IsInStack(StoreClientManager manager, string id)
         {
-            try
+            if (manager == null || manager.clientStack == null) return false;
+            for (int i = 0; i < manager.clientStack.Count; i++)
             {
-                if (manager == null || manager.clientStack == null) return false;
-                for (int i = 0; i < manager.clientStack.Count; i++)
-                {
-                    StoreClient c = manager.clientStack[i];
-                    if (c != null && c.identifier == id) return true;
-                }
+                StoreClient c = manager.clientStack[i];
+                if (c != null && c.identifier == id) return true;
             }
-            catch { }
             return false;
         }
 
         private static bool IsAtCounter(string id)
         {
-            try
-            {
-                PlayerStore ps = PlayerStore.Instance;
-                if (ps == null || ps.currentClientInstance == null) return false;
-                StoreClient bp = ps.currentClientInstance.GetClientBlueprint();
-                return bp != null && bp.identifier == id;
-            }
-            catch { return false; }
+            PlayerStore ps = ArcHost.Store;
+            if (ps == null || ps.currentClientInstance == null) return false;
+            StoreClient bp = ps.currentClientInstance.GetClientBlueprint();
+            return bp != null && bp.identifier == id;
         }
 
         // ================================================================ 公共建号
@@ -219,7 +206,7 @@ namespace DeepSpaceArcade
                 c.CompleteClientCreation();
                 vanilla = c.canClientExposeFeature;
             }
-            catch { }
+            catch (Exception e) { ArcLog.Error("silver wolf CompleteClientCreation failed", e); }
             // 她比普通路人识货：仿冒盘、翻新件、磨损盘一眼看穿
             c.canClientExposeFeature = ArcNpcTraits.Wrap(vanilla, ArcNpcTraits.Eye.Trained);
             ArcExpressions.AttachClient(c);
@@ -386,8 +373,7 @@ namespace DeepSpaceArcade
         {
             // 她的"本周来过了"记在真正到店的那一刻，而不是排队的时刻：
             // 排队了却因为打烊没送到时，下周还该照常来。
-            try { ArcState.SetValue(ArcState.VarLastSupplyDay, StoreStation.GetDayCounter()); }
-            catch { }
+            ArcState.SetValue(ArcState.VarLastSupplyDay, ArcHost.Day(0));
 
             bool hasBurner = ArcScan.Count(delegate (GameItem it)
             {
@@ -515,7 +501,7 @@ namespace DeepSpaceArcade
         {
             try
             {
-                PlayerStore store = PlayerStore.Instance;
+                PlayerStore store = ArcHost.Store;
                 if (store == null || store.PhoneClientDict == null) return;
                 if (!ArcState.Has(ArcState.FlagIntroDone)) return;      // 还没见面，不该在地电话簿里
 
@@ -743,7 +729,7 @@ namespace DeepSpaceArcade
                 try { client.UseService(); }
                 catch (Exception e) { ArcLog.Warn("silver wolf phone cooldown failed: " + e.Message); }
             }
-            try { PlayerStore.Instance.QueueFuturClient(ArcSilverWolfLines.ClientIdDelivery, 1); }
+            try { ArcHost.Store?.QueueFuturClient(ArcSilverWolfLines.ClientIdDelivery, 1); }
             catch (Exception e) { ArcLog.Error("silver wolf delivery queue failed", e); }
 
             host.NextDialogue().SetText(name, ArcSilverWolfLines.PhoneConfirmOrder).SetEndAction(HangUp);

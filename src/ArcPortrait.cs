@@ -157,28 +157,20 @@ namespace DeepSpaceArcade
         /// </summary>
         internal static bool SpriteIsCrisp(string spriteKey)
         {
-            try
-            {
-                SpriteDict dict = SpriteDict.Instance;
-                if (dict == null || dict.spriteDictionary == null) return false;
-                Sprite s;
-                if (!dict.spriteDictionary.TryGetValue(spriteKey, out s) || s == null) return false;
-                return ArcAssets.IsCrisp(s.texture);
-            }
-            catch { return false; }
+            SpriteDict dict = SpriteDict.Instance;
+            if (dict == null || dict.spriteDictionary == null || string.IsNullOrEmpty(spriteKey)) return false;
+            Sprite s;
+            if (!dict.spriteDictionary.TryGetValue(spriteKey, out s) || s == null) return false;
+            return ArcAssets.IsCrisp(s.texture);
         }
 
         /// <summary>某个 sprite key 是否已经在 SpriteDict 里。</summary>
         internal static bool Has(string spriteKey)
         {
-            try
-            {
-                SpriteDict dict = SpriteDict.Instance;
-                if (dict == null || dict.spriteDictionary == null || string.IsNullOrEmpty(spriteKey)) return false;
-                Sprite s;
-                return dict.spriteDictionary.TryGetValue(spriteKey, out s) && s != null;
-            }
-            catch { return false; }
+            SpriteDict dict = SpriteDict.Instance;
+            if (dict == null || dict.spriteDictionary == null || string.IsNullOrEmpty(spriteKey)) return false;
+            Sprite s;
+            return dict.spriteDictionary.TryGetValue(spriteKey, out s) && s != null;
         }
 
         /// <summary>取图；不在就现场补注册一次再取（SpriteDict 被重建后的自愈路径）。</summary>
