@@ -161,8 +161,9 @@ internal static class Entry
     // ------------------------------------------------------------------ 台词本体
     private static void CheckCount(Dictionary<string, string> lines)
     {
-        // 40 是定稿时的数量。加/删台词要有意识地改这个数，防止"少了一条"没人发现。
-        Check(lines.Count == 40, "the dialogue table still holds exactly 40 string constants", "got " + lines.Count);
+        // 42 = 40 条定稿台词 + 2 条电话状态文案（缺货后缀、配送中）。
+        // 加/删台词要有意识地改这个数，防止"少了一条"没人发现。
+        Check(lines.Count == 42, "the dialogue table still holds exactly 42 string constants", "got " + lines.Count);
     }
 
     private static void CheckLines(Dictionary<string, string> lines)

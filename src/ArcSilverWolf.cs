@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using HarmonyLib;
 
 namespace DeepSpaceArcade
 {
@@ -368,7 +369,14 @@ namespace DeepSpaceArcade
             return c;
         }
 
-        /// <summary>每周供货的货单：刻录耗材 + 母盘芯片 + 整备耗材 + 1~2 件硬件。</summary>
+        /// <summary>
+        /// 每周供货的货单，数量按原版「退休」系列卖家（retired_gunsmith / retired_rancher /
+        /// retired_junker 一次摆 8~16 件）的档位来 —— 她是一周只来一次的渠道商，不是随手
+        /// 塞两件就走的散客。
+        ///
+        /// 品种上也补齐了玩家实测缺的那块：以前刻录机和空白盘芯片是**二选一**，
+        /// 结果是「给了机器却没有能刻的芯片」，这一趟等于白跑。现在机器照补、芯片每次必带。
+        /// </summary>
         private static void StockSupply()
         {
             // 她的"本周来过了"记在真正到店的那一刻，而不是排队的时刻：
@@ -380,15 +388,19 @@ namespace DeepSpaceArcade
                 return it != null && (ArcMachines.IsBurner(it) || it.identifier == ArcMachines.IdBurner);
             }) > 0;
 
-            if (!hasBurner || RNG.Roll(35)) Give(ArcMachines.IdBurner, false);
-            else Give(ArcMachines.IdBlankChip, false);
+            // 1) 主机 + 刻录源芯片：机器没有就先补一台；空白盘芯片每次必带（机器和芯片缺一不可）。
+            if (!hasBurner) Give(ArcMachines.IdBurner, false);
+            Give(ArcMachines.IdBlankChip, false);
+            if (RNG.Roll(40)) Give(ArcMachines.IdBlankChip, false);
 
-            int blanks = 2 + RNG.GetRandomInt(0, 1);
+            // 2) 空白盘 3~4 张：刻录是这门生意的日常消耗，两张不够试错。
+            int blanks = 3 + RNG.GetRandomInt(0, 1);
             for (int i = 0; i < blanks; i++) Give(ArcDiscs.IdBlank, false);
 
-            // 镜像（刻录源芯片）只从「当前可发行」的作品里挑：
-            // 空白盘打印芯片不算镜像 —— 它印的是空白盘，不能拿来假装供货里有货。
-            int chips = 1 + RNG.GetRandomInt(0, 1);
+            // 3) 镜像芯片 2~3 个（刻录源）：只从「当前可发行」的作品里挑。
+            //    空白盘打印芯片不算镜像 —— 它印的是空白盘，不能拿来假装供货里有货。
+            //    一个都挑不出来时补一张空白盘芯片兜底，别让玩家买到一台没东西可刻的机器。
+            int chips = 2 + RNG.GetRandomInt(0, 1);
             int day = ArcSupply.Today();
             int chipsPlaced = 0;
             for (int i = 0; i < chips; i++)
@@ -398,21 +410,23 @@ namespace DeepSpaceArcade
                 if (Give(chipId, false)) chipsPlaced++;
             }
             if (chipsPlaced == 0)
+            {
+                Give(ArcMachines.IdBlankChip, false);
                 ArcLog.Info("silver wolf supply: no eligible disc image on day " + day + " (blanks only)");
+            }
 
+            // 4) 整备耗材：翻新、抛光、维修三件套 + 常有光盘盒。
             Give(ArcRefurbish.IdRefurbKit, false);
             Give(ArcRefurbish.IdDiscPolish, false);
-            // 第三批「概率维修」：专用维修零件**每次**常规周供货加一份。
-            // 只走这条既有的周档，不额外注册来客、不改礼包/电话订单/已定台词，
-            // 也不动整备套件与修复膏这两个既有耗材的配额。
             Give(ArcRepair.IdPart, false);
-            if (RNG.Roll(45)) Give(ArcStorage.IdCase, false);
+            if (RNG.Roll(60)) Give(ArcStorage.IdCase, false);
 
-            int hw = 1 + RNG.GetRandomInt(0, 1);
+            // 5) 硬件 2~3 件。
+            int hw = 2 + RNG.GetRandomInt(0, 1);
             for (int i = 0; i < hw; i++) Give(RandomHardwareId(), false);
 
-            ArcLog.Info("silver wolf supply stocked (burner=" + hasBurner + ", blanks=" + blanks
-                        + ", mirrors=" + chipsPlaced + ")");
+            ArcLog.Info("silver wolf supply stocked (hadBurner=" + hasBurner + ", blanks=" + blanks
+                        + ", mirrors=" + chipsPlaced + ", hw=" + hw + ")");
         }
 
         private static readonly string[] HardwarePool =
@@ -569,7 +583,16 @@ namespace DeepSpaceArcade
                 if (!ArcState.Has(ArcState.FlagIntroDone))
                     return SingleLine(name, ArcSilverWolfLines.PhoneNotReady);
 
-                // 分支二：货还在路上（UseService 之后进入 Cooldown）
+                // 分支二：货还在路上。
+                //
+                // 判定必须把「待单标志」也算进来 —— `UseService()` 的冷却和 `sw_pack_pending`
+                // 是两套独立状态：次日的送货客已经排进队列、货还没交到玩家手上时，
+                // 冷却可能已经走完，电话簿那边就显示"就绪"了；
+                // 玩家拨进去看到的是完整订货菜单，点了某一包才被打回"上一单还没送到呢"。
+                // 真机表现就是「显示就绪，实际还在 CD，点了才拒绝」。
+                if (ArcState.Has(ArcState.FlagPackPending))
+                    return SingleLine(name, ArcSilverWolfLines.PhoneCooldown);
+
                 if (client != null &&
                     (client.phoneState == StorePhoneClient.PhoneState.Cooldown || client.currentCooldown > 0))
                     return SingleLine(name, ArcSilverWolfLines.PhoneCooldown);
@@ -612,12 +635,21 @@ namespace DeepSpaceArcade
         private static void AddOrderOption(Dialogue hub, StorePhoneClient client, string label, PackType pack)
         {
             if (hub == null || string.IsNullOrEmpty(label)) return;
-            Dialogue pick = new Dialogue().SetText("PLAYER", label);
+
+            // 当天配不齐的包裹直接把选项置灰，并在标签上写明缺货 ——
+            // 之前是照常给一个可点的选项，玩家点下去才吃一句"这批货暂时凑不齐"，
+            // 除了扫兴没有别的作用。挂断项（PackType.None）永远可用。
+            string reason;
+            bool available = pack == PackType.None
+                             || ArcDelivery.PackAvailable(pack, ArcSupply.Today(), out reason);
+            string shown = available ? label : label + ArcSilverWolfLines.PhoneOptOutOfStock;
+
+            Dialogue pick = new Dialogue().SetText("PLAYER", shown);
             hub.AddChoice(DirectoryMaster.Item("$"), "no choice", "", pick, (Action)(() =>
             {
                 try { PlaceOrder(client, pack, pick); }
                 catch (Exception e) { ArcLog.Error("silver wolf phone order failed", e); }
-            }));
+            }), () => available);
         }
 
         /// <summary>纯跳转选项（一级菜单 → 二级菜单），不产生订单。</summary>
@@ -768,15 +800,25 @@ namespace DeepSpaceArcade
         }
 
         /// <summary>
-        /// 把一件物品放到柜台上（owned=false 表示玩家还没买，需要付钱）。
-        /// 柜台满了会顺次退到后柜/背包/展示柜，只有整间店都满了才会销毁 —— 和原版赠送路径一致。
+        /// 给她要处理的一件物品安排落点。两条路必须分开走：
         ///
-        /// 返回 true = 有**可证**的落位（原版接口本身不报成功，这里用 item.parentInventory 作回执）。
-        /// 调用方绝不能把「方法返回了」当成「货已经送到玩家手上」。
+        ///   · owned = false（**摆出来卖的货**）：走原版 `TryAddDirectSellingItemToTable`。
+        ///     那是专门的上柜台入口，会把货当成"待售"摆到柜台上给玩家谈判。
+        ///     之前这里一律用 `GraphUtils.EmporiumTryAdd(frontInvinvElement, item)`，那是"塞进店里"的
+        ///     通用溢流链：柜台一放满就顺次退到后仓 / 背包 / 展示柜，玩家在柜台上根本看不到那件货，
+        ///     也没法通过谈判把它买下来。真机表现就是「只看到一台刻录机，其余全进了背包」。
+        ///
+        ///   · owned = true（**白送**：新手礼包、整备套件这类）：继续走 `EmporiumTryAdd`。
+        ///     赠送的货本来就该直接进玩家的背包/仓库，而且 `AddDirectSellingItemToTable` 内部会把
+        ///     owned 强制改回 false，用它送东西等于把礼物变成"要付钱"。
+        ///
+        /// 返回 true = 有**可证**的落位（用 item.parentInventory 作回执）。
         /// </summary>
         private static bool Give(string identifier, bool owned)
         {
             if (string.IsNullOrEmpty(identifier)) return false;
+            PlayerStore store = ArcHost.Store;
+            if (store == null) return false;
             try
             {
                 GameItem item = DirectoryMaster.Item(identifier);
@@ -786,14 +828,54 @@ namespace DeepSpaceArcade
                     return false;
                 }
                 GeneralHelper.SetItemOwned(item, owned);
-                GraphUtils.EmporiumTryAdd(EmporiumEntry.Instance.frontInvinvElement, item);
-                return item.parentInventory != null;
+
+                bool placed;
+                if (owned)
+                {
+                    GraphUtils.EmporiumTryAdd(EmporiumEntry.Instance.frontInvinvElement, item);
+                    placed = item.parentInventory != null;
+                }
+                else
+                {
+                    placed = store.TryAddDirectSellingItemToTable(item);
+                }
+
+                if (!placed)
+                {
+                    ArcLog.Warn("silver wolf supply dropped (counter full): " + identifier);
+                }
+                return placed;
             }
             catch (Exception e)
             {
                 ArcLog.Error("silver wolf give failed: " + identifier, e);
                 return false;
             }
+        }
+    }
+
+    /// <summary>
+    /// 电话簿联系人状态：把「上一单还在路上」这件事显示出来。
+    ///
+    /// 原版 `ContactElement.OnInit` 只看 `phoneState`：Regular → 「就绪」，Cooldown → 倒计时。
+    /// 但 `UseService()` 的冷却和 `sw_pack_pending`（待单）是两套独立状态 —— 冷却走完、
+    /// 货还没交到玩家手上时，电话簿显示「就绪」，玩家拨进去看到完整订货菜单，
+    /// 点了某一包才被「上一单还没送到呢」打回来（玩家实测就是这么撞上的）。
+    /// 这里在 OnInit 之后覆写一次状态文字，让电话簿和实际能不能订货对得上。
+    /// </summary>
+    [HarmonyPatch(typeof(ContactElement), "OnInit", new Type[] { typeof(long) })]
+    internal static class ArcPhoneContactStatusPatch
+    {
+        private static void Postfix(ContactElement __instance, long targetNumber)
+        {
+            try
+            {
+                if (__instance == null || __instance.statusTMP == null) return;
+                if (targetNumber != ArcSilverWolfLines.PhoneNumber) return;
+                if (!ArcState.Has(ArcState.FlagPackPending)) return;
+                __instance.statusTMP.text = ArcSilverWolfLines.PhoneStatusDelivering;
+            }
+            catch (Exception e) { ArcLog.Error("phone contact status patch failed", e); }
         }
     }
 }

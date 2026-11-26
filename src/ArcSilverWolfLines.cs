@@ -139,6 +139,12 @@ namespace DeepSpaceArcade
         internal const string PhoneOptBurnGroup = "[刻录耗材：空白盘与镜像芯片]";
         internal const string PhoneOptHardwareGroup = "[硬件与整备：装机 / 整备工具]";
 
+        /// <summary>当天配不齐的包裹，选项标签后面拼这个后缀（配合选项置灰）。</summary>
+        internal const string PhoneOptOutOfStock = "（今日缺货）";
+
+        /// <summary>电话簿联系人状态：这一单还在路上（原版这里只会显示「就绪」）。</summary>
+        internal const string PhoneStatusDelivering = "配送中";
+
         internal const string PhoneOptBurnPack = "[刻录补给包：空白盘 + 镜像芯片]";
         internal const string PhoneOptMachinePack = "[台式刻录机 + 打印芯片]";
         internal const string PhoneOptHardwarePack = "[装机硬件包：机箱 / 显卡 / 内存]";
