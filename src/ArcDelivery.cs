@@ -108,38 +108,52 @@ namespace DeepSpaceArcade
                     }
                 }
 
+                PlayerStore store = ArcHost.Store;
+                if (store == null)
+                {
+                    ArcLog.Warn("silver wolf delivery skipped: PlayerStore unavailable");
+                    return;
+                }
+
                 int done = Math.Max(0, Math.Min(ArcState.GetValue(ArcState.VarPendingPackDone, 0), manifest.Count));
+                int placedCount = 0;
+                int skippedCount = 0;
                 for (int i = done; i < manifest.Count; i++)
                 {
                     string id = manifest[i];
                     if (id.StartsWith(ArcMachines.PrefixBurnChip, StringComparison.Ordinal)
                         && !ArcSupply.IsEligibleMirrorChip(id, day))
                     {
-                        ArcLog.Warn("silver wolf delivery blocked: mirror not eligible " + id);
-                        return;
+                        ArcLog.Warn("silver wolf delivery skipped: mirror not eligible " + id);
+                        skippedCount++;
+                        continue;
                     }
 
-                    GameItem item = DirectoryMaster.Item(id, true);
+                    GameItem item = DirectoryMaster.Item(id, false);
                     if (item == null)
                     {
                         ArcLog.Warn("silver wolf delivery: failed to spawn " + id);
-                        return;
+                        skippedCount++;
+                        continue;
                     }
 
-                    GraphUtils.EmporiumTryAdd(item);
-                    GameItemElement el = item as GameItemElement;
-                    bool placed = item.parentInventory != null && (el == null || !el.IsDestroyed());
+                    // 货到付款：按未拥有摆上柜台待售，玩家必须跟银狼谈价结账。
+                    // 以前这里错写成了 owned=true + EmporiumTryAdd，结果整包货直接白进玩家背包。
+                    GeneralHelper.SetItemOwned(item, false);
+                    bool placed = store.TryAddDirectSellingItemToTable(item, false);
                     if (!placed)
                     {
-                        ArcLog.Warn("silver wolf delivery short (shop full): " + ArcMarketTexts.DeliveryShort);
-                        return;
+                        ArcLog.Warn("silver wolf delivery item skipped (counter full): " + id);
+                        skippedCount++;
+                        continue;
                     }
 
-                    done = i + 1;
-                    ArcState.SetValue(ArcState.VarPendingPackDone, done);
+                    placedCount++;
+                    ArcState.SetValue(ArcState.VarPendingPackDone, i + 1);
                 }
 
-                // 整单交付完成，清掉待单状态
+                // 银狼已经到店交货，无论柜台杂物是否挡掉部分单件，都清掉待单状态：
+                // 货到付款没有预先扣钱，绝不把 7699 永久锁死在「配送中」。
                 ArcState.Clear(ArcState.FlagPackPending);
                 ArcState.SetValue(ArcState.VarPendingPack, 0);
                 ArcState.SetValue(ArcState.VarPendingPackOrder, 0);
@@ -147,7 +161,8 @@ namespace DeepSpaceArcade
                 ArcState.SetText(ArcState.VarPendingPackItems, "");
                 ArcState.SetText(ArcState.VarPendingPackLock, "");
                 ArcState.SetText(ArcState.VarPendingPackHeal, "");
-                ArcLog.Info("silver wolf delivery completed: " + manifest.Count + " items");
+                ArcLog.Info("silver wolf delivery completed: placed=" + placedCount + "/" + manifest.Count
+                            + (skippedCount > 0 ? (" skipped=" + skippedCount) : ""));
             }
             catch (Exception e) { ArcLog.Error("silver wolf delivery failed", e); }
         }

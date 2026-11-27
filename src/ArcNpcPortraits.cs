@@ -66,17 +66,22 @@ namespace DeepSpaceArcade
                     ArcLog.Warn("npc portrait: own LoadedMod not found, skip " + key);
                     return false;
                 }
-                Texture2D tex;
-                if (mod.Textures == null || !mod.Textures.TryGetValue(key, out tex) || tex == null)
+                // 8 张散客立绘本身是硬边像素画：冷启动 ModLoader 读 Textures/*.png 会烤进 10~11 级 Mipmap，
+                // 再配 Bilinear 缩放到柜台尺寸时会被 GPU 采样低级 mip 糊成毛玻璃。
+                // 统一走银狼同款的「无 Mipmap + Point + Clamp」重建（公开版纯内存取 mip 0，零权限）。
+                Texture2D tex = ArcAssets.EnsureCrispPortraitTexture(key);
+                if (tex == null)
                 {
                     ArcLog.Warn("npc portrait: texture '" + key + "' not loaded (expect Textures/" + key + ".png)");
                     return false;
                 }
 
-                // 高清插画不要像素化：Bilinear + Clamp（与 DspPortrait / 美化包一致）
-                tex.filterMode = FilterMode.Bilinear;
-                tex.wrapMode = TextureWrapMode.Clamp;
-                tex.Apply(false, false);
+                if (tex.filterMode != FilterMode.Point || tex.wrapMode != TextureWrapMode.Clamp)
+                {
+                    tex.filterMode = FilterMode.Point;
+                    tex.wrapMode = TextureWrapMode.Clamp;
+                    tex.Apply(false, false);
+                }
 
                 float ppu = tex.height / TargetCharacterHeight;
                 Vector2 pivot = new Vector2(PivotWidthRatio, PivotHeightRatio);
@@ -102,6 +107,7 @@ namespace DeepSpaceArcade
                 SpriteDict.Instance.spriteDictionary[key] = sprite;
 
                 ArcLog.Info("npc portrait registered: " + key + " (" + tex.width + "x" + tex.height
+                            + ", mip=" + tex.mipmapCount + ", filter=" + tex.filterMode
                             + ", ppu=" + ppu.ToString("0.#") + ", pivot=(" + pivot.x.ToString("0.###") + ","
                             + pivot.y.ToString("0.###") + "), world=(" + sprite.bounds.size.x.ToString("0.###")
                             + "x" + sprite.bounds.size.y.ToString("0.###") + "))");
