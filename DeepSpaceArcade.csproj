@@ -26,7 +26,13 @@
     <AutoGenerateBindingRedirects>false</AutoGenerateBindingRedirects>
     <CheckEolTargetFramework>false</CheckEolTargetFramework>
     <OutputPath>bin\</OutputPath>
-    <ManagedDir>D:\steam\steamapps\common\Probably Stolen\Probably Stolen_Data\Managed</ManagedDir>
+    <Deterministic>true</Deterministic>
+    <ManagedDir Condition="'$(ManagedDir)' == '' and '$(PS_GAME_MANAGED)' != ''">$(PS_GAME_MANAGED)</ManagedDir>
+    <ManagedDir Condition="'$(ManagedDir)' == ''">D:\steam\steamapps\common\Probably Stolen\Probably Stolen_Data\Managed</ManagedDir>
+  </PropertyGroup>
+  <PropertyGroup Condition="'$(Configuration)' == 'PublicRelease'">
+    <Optimize>true</Optimize>
+    <DefineConstants>$(DefineConstants);ARCADE_PUBLIC</DefineConstants>
   </PropertyGroup>
   <ItemGroup>
     <Compile Include="src\**\*.cs" />
