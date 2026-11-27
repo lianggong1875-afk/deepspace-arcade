@@ -397,28 +397,18 @@ namespace DeepSpaceArcade
         }
 
         // ================================================================ 注册
-        private static bool _hooked;
         private static bool _lateHooked;
-        private static ModItemDirectory _liveDir;
 
         internal static void Register()
         {
             try
             {
-                if (!_hooked)
-                {
-                    ModHook.OnModItemDirectoryInit += OnDirectoryInit;
-                    _hooked = true;
-                }
+                ArcRegistry.RegisterModule(RegisterEntries);
                 if (!_lateHooked)
                 {
-                    // 宿主读档顺序：先 Normal（解码库存 / 移除工厂临时 Feature），
-                    // 再按 uniqueId 重新挂存档 Feature，最后才发 Late。
-                    // 旧档的检视证据迁移只能挂在这个点上，工厂和 Normal 都太早。
                     ModHook.OnGameLoadedLate += OnGameLoadedLate;
                     _lateHooked = true;
                 }
-                RegisterIntoLive();
                 ArcLog.Info("game hardware registered: " + Parts.Length + " parts (gpu/ram/console)");
             }
             catch (Exception e) { ArcLog.Error("GameHardware.Register failed", e); }
@@ -428,45 +418,20 @@ namespace DeepSpaceArcade
         {
             try { ArcInspect.MigrateLoadedInventory(); }
             catch (Exception e) { ArcLog.Error("ArcHardware.OnGameLoadedLate failed", e); }
-            // 终端的插槽内容由宿主读档恢复；配置文案与集装溢价必须按"恢复后的实际装着什么"重算
             try { ArcConsole.RefreshLoadedConsoles(); }
             catch (Exception e) { ArcLog.Error("ArcHardware console refresh failed", e); }
         }
 
-        private static void OnDirectoryInit(ModItemDirectory dir)
-        {
-            _liveDir = dir;
-            try { RegisterEntries(dir); }
-            catch (Exception e) { ArcLog.Error("GameHardware.OnDirectoryInit failed", e); }
-        }
-
         internal static void Unregister()
         {
-            if (_hooked)
-            {
-                ModHook.OnModItemDirectoryInit -= OnDirectoryInit;
-                _hooked = false;
-            }
             if (_lateHooked)
             {
                 ModHook.OnGameLoadedLate -= OnGameLoadedLate;
                 _lateHooked = false;
             }
-            _liveDir = null;
         }
 
-        internal static void RegisterIntoLive()
-        {
-            ModItemDirectory dir = _liveDir != null ? _liveDir : UnityEngine.Object.FindObjectOfType<ModItemDirectory>();
-            if (dir == null)
-            {
-                ArcLog.Info("ArcHardware: ModItemDirectory 尚未就绪，等游戏载入后再注册");
-                return;
-            }
-            _liveDir = dir;
-            RegisterEntries(dir);
-            ArcLog.Info("ArcHardware: entries registered into live directory");
-        }
+        internal static void RegisterIntoLive() => ArcRegistry.SyncLiveDirectory();
 
         internal static void RegisterEntries(ItemDirectory dir)
         {

@@ -32,44 +32,19 @@ namespace DeepSpaceArcade
         private const string SpriteName = "gun_part";
         private const string SoundAttempt = "modding1";
 
-        private static bool _hooked;
-        private static ModItemDirectory _liveDir;
         private static readonly HashSet<GameItem> _checkedInWindow = new HashSet<GameItem>();
 
         internal static void Register()
         {
-            if (!_hooked)
-            {
-                ModHook.OnModItemDirectoryInit += OnDirectoryInit;
-                _hooked = true;
-            }
-            RegisterIntoLive();
-        }
-
-        private static void OnDirectoryInit(ModItemDirectory dir)
-        {
-            _liveDir = dir;
-            RegisterEntries(dir);
+            ArcRegistry.RegisterModule(RegisterEntries);
         }
 
         internal static void Unregister()
         {
-            if (_hooked)
-            {
-                ModHook.OnModItemDirectoryInit -= OnDirectoryInit;
-                _hooked = false;
-            }
-            _liveDir = null;
             _checkedInWindow.Clear();
         }
 
-        internal static void RegisterIntoLive()
-        {
-            ModItemDirectory dir = _liveDir != null ? _liveDir : UnityEngine.Object.FindObjectOfType<ModItemDirectory>();
-            if (dir == null) return;
-            _liveDir = dir;
-            RegisterEntries(dir);
-        }
+        internal static void RegisterIntoLive() => ArcRegistry.SyncLiveDirectory();
 
         internal static void RegisterEntries(ItemDirectory dir)
         {

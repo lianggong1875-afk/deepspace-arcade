@@ -37,6 +37,61 @@ namespace DeepSpaceArcade
 
         private static float _nextCheck;
         private static int _healCount;
+        private static bool _dirHooked;
+        private static ModItemDirectory _liveDir;
+        private static readonly List<Action<ItemDirectory>> _registrars = new List<Action<ItemDirectory>>();
+
+        /// <summary>
+        /// 统一登记一个物品模块的目录注册器（收拢原先分散在 6 个文件里的 OnModItemDirectoryInit / _liveDir 样板）。
+        /// </summary>
+        internal static void RegisterModule(Action<ItemDirectory> registrar)
+        {
+            if (registrar == null) return;
+            if (!_registrars.Contains(registrar)) _registrars.Add(registrar);
+            InstallHooks();
+            ModItemDirectory dir = ResolveLiveDir();
+            if (dir != null) registrar(dir);
+            else registrar(null);   // 即使引擎目录未就绪，也先把工厂录进 Factories 权威表
+        }
+
+        internal static void InstallHooks()
+        {
+            if (_dirHooked) return;
+            ModHook.OnModItemDirectoryInit += OnDirectoryInit;
+            _dirHooked = true;
+        }
+
+        internal static void UninstallHooks()
+        {
+            if (_dirHooked)
+            {
+                ModHook.OnModItemDirectoryInit -= OnDirectoryInit;
+                _dirHooked = false;
+            }
+            _liveDir = null;
+            _registrars.Clear();
+        }
+
+        private static void OnDirectoryInit(ModItemDirectory dir)
+        {
+            _liveDir = dir;
+            AddTo(dir);
+        }
+
+        private static ModItemDirectory ResolveLiveDir()
+        {
+            if (_liveDir != null) return _liveDir;
+            _liveDir = UnityEngine.Object.FindObjectOfType<ModItemDirectory>();
+            return _liveDir;
+        }
+
+        /// <summary>将全部已登记模块一次性同步进当前活体 ModItemDirectory（读档/热重载调用）。</summary>
+        internal static void SyncLiveDirectory()
+        {
+            ModItemDirectory dir = ResolveLiveDir();
+            if (dir == null) return;
+            AddTo(dir);
+        }
 
         /// <summary>
         /// 本模组自己的物品工厂表（id → 工厂）。
@@ -235,6 +290,7 @@ namespace DeepSpaceArcade
 
         internal static void Shutdown()
         {
+            UninstallHooks();
             if (_spawned != null)
             {
                 try { UnityEngine.Object.Destroy(_spawned.gameObject); }
@@ -251,12 +307,20 @@ namespace DeepSpaceArcade
             if (ReferenceEquals(dir, null)) return false;
             try
             {
-                ArcDiscs.RegisterEntries(dir);
-                ArcHardware.RegisterEntries(dir);
-                ArcMachines.RegisterEntries(dir);
-                ArcStorage.RegisterEntries(dir);
-                ArcRefurbish.RegisterEntries(dir);
-                ArcRepair.RegisterEntries(dir);
+                if (_registrars.Count > 0)
+                {
+                    for (int i = 0; i < _registrars.Count; i++)
+                        _registrars[i](dir);
+                }
+                else
+                {
+                    ArcDiscs.RegisterEntries(dir);
+                    ArcHardware.RegisterEntries(dir);
+                    ArcMachines.RegisterEntries(dir);
+                    ArcStorage.RegisterEntries(dir);
+                    ArcRefurbish.RegisterEntries(dir);
+                    ArcRepair.RegisterEntries(dir);
+                }
                 return true;
             }
             catch (Exception e)

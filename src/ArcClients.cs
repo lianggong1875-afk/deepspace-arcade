@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using UnityEngine;
 
 namespace DeepSpaceArcade
@@ -52,6 +53,32 @@ namespace DeepSpaceArcade
         internal const string IdBlackmarket = "arc_blackmarket";
 
         private static bool _pooled;
+        private static readonly HashSet<string> _registeredClientIds = new HashSet<string>(StringComparer.Ordinal);
+
+        /// <summary>规范扩展入口：注册单个来客蓝图（并可选加入普通随机池）。</summary>
+        internal static void RegisterClient(string id, Func<StoreClient> factory, int wNormal = 0, int wMid = 0, int wHigh = 0)
+        {
+            if (string.IsNullOrEmpty(id) || factory == null) return;
+            StoreClientListDict.storeClientDict[id] = factory;
+            bool isNew = _registeredClientIds.Add(id);
+            if (isNew && (wNormal > 0 || wMid > 0 || wHigh > 0))
+                StoreClientList.generalPool.Add(factory, wNormal, wMid, wHigh);
+        }
+
+        internal static void Unregister()
+        {
+            _pooled = false;
+            try
+            {
+                if (StoreClientListDict.storeClientDict != null)
+                {
+                    foreach (string id in _registeredClientIds)
+                        StoreClientListDict.storeClientDict.Remove(id);
+                }
+            }
+            catch (Exception e) { ArcLog.Error("ArcClients.Unregister failed", e); }
+            _registeredClientIds.Clear();
+        }
 
         // 立绘：一个立绘对多位来客（用户要求），同一立绘下靠台词和脾气区分。
         // 指定的那个没注册成功就退回随机，再不行退回原版散客立绘。
@@ -69,29 +96,17 @@ namespace DeepSpaceArcade
             if (_pooled) return;
             try
             {
-                StoreClientListDict.storeClientDict[IdGamer] = CreateGamer;
-                StoreClientListDict.storeClientDict[IdHardwareNerd] = CreateHardwareNerd;
-                StoreClientListDict.storeClientDict[IdDiscSeller] = CreateDiscSeller;
-                StoreClientListDict.storeClientDict[IdHwSeller] = CreateHwSeller;
-                StoreClientListDict.storeClientDict[IdUpperGameCollector] = CreateUpperGameCollector;
-                StoreClientListDict.storeClientDict[IdStocker] = CreateStocker;
-                StoreClientListDict.storeClientDict[IdTourist] = CreateTourist;
-                StoreClientListDict.storeClientDict[IdCollector] = CreateCollector;
-                StoreClientListDict.storeClientDict[IdEsportsKid] = CreateEsportsKid;
-                StoreClientListDict.storeClientDict[IdDistributor] = CreateDistributor;
-                StoreClientListDict.storeClientDict[IdBlackmarket] = CreateBlackmarket;
-
-                // 权重 = (常规, 曝光≥400, 曝光≥650)。店越有名，来的人越多。
-                StoreClientList.generalPool.Add(CreateGamer, 90, 110, 130);
-                StoreClientList.generalPool.Add(CreateHardwareNerd, 60, 85, 110);
-                StoreClientList.generalPool.Add(CreateDiscSeller, 75, 95, 115);
-                StoreClientList.generalPool.Add(CreateHwSeller, 55, 75, 95);
-                StoreClientList.generalPool.Add(CreateStocker, 80, 95, 110);
-                StoreClientList.generalPool.Add(CreateTourist, 70, 100, 130);
-                StoreClientList.generalPool.Add(CreateCollector, 30, 55, 80);
-                StoreClientList.generalPool.Add(CreateEsportsKid, 65, 80, 95);
-                StoreClientList.generalPool.Add(CreateDistributor, 25, 40, 60);
-                StoreClientList.generalPool.Add(CreateBlackmarket, 45, 60, 75);
+                RegisterClient(IdGamer, CreateGamer, 90, 110, 130);
+                RegisterClient(IdHardwareNerd, CreateHardwareNerd, 60, 85, 110);
+                RegisterClient(IdDiscSeller, CreateDiscSeller, 75, 95, 115);
+                RegisterClient(IdHwSeller, CreateHwSeller, 55, 75, 95);
+                RegisterClient(IdUpperGameCollector, CreateUpperGameCollector);
+                RegisterClient(IdStocker, CreateStocker, 80, 95, 110);
+                RegisterClient(IdTourist, CreateTourist, 70, 100, 130);
+                RegisterClient(IdCollector, CreateCollector, 30, 55, 80);
+                RegisterClient(IdEsportsKid, CreateEsportsKid, 65, 80, 95);
+                RegisterClient(IdDistributor, CreateDistributor, 25, 40, 60);
+                RegisterClient(IdBlackmarket, CreateBlackmarket, 45, 60, 75);
 
                 _pooled = true;
                 ArcLog.Info("clients registered: 10 in pool + 1 showcase-only (" + IdUpperGameCollector + ")");

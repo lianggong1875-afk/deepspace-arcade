@@ -75,6 +75,7 @@ namespace DeepSpaceArcade
             ArcRepair.Unregister();
             ArcMarket.Unregister();
             ArcPerks.Unregister();
+            ArcClients.Unregister();
             ArcPiracy.Unregister();
             ArcRegistry.Shutdown();
             ArcExpressions.ResetSessionState();
@@ -164,12 +165,8 @@ namespace DeepSpaceArcade
                 ArcLabeler.ResetSessionState();
                 ArcInspect.Hide();
 
-                ArcDiscs.RegisterIntoLive();
-                ArcHardware.RegisterIntoLive();
-                ArcMachines.RegisterIntoLive();
-                ArcStorage.RegisterIntoLive();
-                ArcRefurbish.RegisterIntoLive();
-                ArcRepair.RegisterIntoLive();
+                // 统一由 ArcRegistry 一次性同步全部已登记模块到活体目录（消除 6 处重复样板）
+                ArcRegistry.SyncLiveDirectory();
                 // 立绘会被游戏重建的 SpriteDict 丢掉，读档后补注册一次（含银狼 4 张 + 散客 8 张）
                 ArcPortrait.Register();
                 // 物品目录同理：读档会重建目录实例，工厂没补回去就会全变成空白占位物品

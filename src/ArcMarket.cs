@@ -91,11 +91,44 @@ namespace DeepSpaceArcade
         internal static StoreEventManager Manager() => StoreStation.Instance?.storeEventManager;
         internal static int Today() => StoreStation.Instance == null ? 0 : StoreStation.GetDayCounter();
 
-        internal static bool IsArcEventId(string id) =>
-            id == IdWeekly || id == IdPga || id == IdGlut || id == IdNewsLeak || id == IdNewsRelease;
+        internal sealed class EventMeta
+        {
+            internal string Id;
+            internal bool IsFixedSchedule;
+            internal Func<StoreEvent, string> PriceEffectProvider;
+        }
 
-        internal static bool IsFixedScheduleId(string id) =>
-            id == IdWeekly || id == IdPga || id == IdNewsLeak || id == IdNewsRelease;
+        private static readonly Dictionary<string, EventMeta> _eventMetas =
+            new Dictionary<string, EventMeta>(StringComparer.Ordinal)
+        {
+            { IdWeekly,      new EventMeta { Id = IdWeekly,      IsFixedSchedule = true  } },
+            { IdPga,         new EventMeta { Id = IdPga,         IsFixedSchedule = true  } },
+            { IdGlut,        new EventMeta { Id = IdGlut,        IsFixedSchedule = false } },
+            { IdNewsLeak,    new EventMeta { Id = IdNewsLeak,    IsFixedSchedule = true  } },
+            { IdNewsRelease, new EventMeta { Id = IdNewsRelease, IsFixedSchedule = true  } },
+        };
+
+        /// <summary>注册自定义电玩事件元数据（自动纳入报纸排序、ES3 写盘剥离与容量计数策略）。</summary>
+        internal static void RegisterEventMeta(string eventId, bool isFixedSchedule, Func<StoreEvent, string> priceEffectProvider = null)
+        {
+            if (string.IsNullOrEmpty(eventId)) return;
+            _eventMetas[eventId] = new EventMeta
+            {
+                Id = eventId,
+                IsFixedSchedule = isFixedSchedule,
+                PriceEffectProvider = priceEffectProvider,
+            };
+        }
+
+        internal static bool IsArcEventId(string id) =>
+            !string.IsNullOrEmpty(id) && _eventMetas.ContainsKey(id);
+
+        internal static bool IsFixedScheduleId(string id)
+        {
+            if (string.IsNullOrEmpty(id)) return false;
+            EventMeta m;
+            return _eventMetas.TryGetValue(id, out m) && m.IsFixedSchedule;
+        }
 
         internal static bool IsArcSelector(string selector) =>
             !string.IsNullOrEmpty(selector)

@@ -21,49 +21,19 @@ namespace DeepSpaceArcade
         internal const string TagCase = "ARC_DISC_CASE_TAG";
 
         // ================================================================ 注册
-        private static bool _hooked;
-        private static ModItemDirectory _liveDir;
-
         internal static void Register()
         {
             try
             {
-                if (!_hooked)
-                {
-                    ModHook.OnModItemDirectoryInit += OnDirectoryInit;
-                    _hooked = true;
-                }
-                RegisterIntoLive();
+                ArcRegistry.RegisterModule(RegisterEntries);
                 ArcLog.Info("storage registered: disc case");
             }
             catch (Exception e) { ArcLog.Error("ArcStorage.Register failed", e); }
         }
 
-        private static void OnDirectoryInit(ModItemDirectory dir)
-        {
-            _liveDir = dir;
-            try { RegisterEntries(dir); }
-            catch (Exception e) { ArcLog.Error("ArcStorage.OnDirectoryInit failed", e); }
-        }
+        internal static void Unregister() { }
 
-        internal static void Unregister()
-        {
-            if (_hooked)
-            {
-                ModHook.OnModItemDirectoryInit -= OnDirectoryInit;
-                _hooked = false;
-            }
-            _liveDir = null;
-        }
-
-        internal static void RegisterIntoLive()
-        {
-            ModItemDirectory dir = _liveDir != null ? _liveDir : UnityEngine.Object.FindObjectOfType<ModItemDirectory>();
-            if (dir == null) { ArcLog.Info("ArcStorage: ModItemDirectory 尚未就绪"); return; }
-            _liveDir = dir;
-            RegisterEntries(dir);
-            ArcLog.Info("ArcStorage: entries registered into live directory");
-        }
+        internal static void RegisterIntoLive() => ArcRegistry.SyncLiveDirectory();
 
         internal static void RegisterEntries(ItemDirectory dir)
         {

@@ -23,6 +23,14 @@ namespace DeepSpaceArcade
 
         private static Sprite _frameSprite;
         private static readonly Dictionary<NewsUIElement, PhotoSlot> Slots = new Dictionary<NewsUIElement, PhotoSlot>();
+        private static readonly Dictionary<string, string> ArtByEvent = new Dictionary<string, string>(StringComparer.Ordinal)
+        {
+            { ArcMarket.IdWeekly, "arc_news_weekly" },
+            { ArcMarket.IdPga, "arc_news_pga" },
+            { ArcMarket.IdGlut, "arc_news_glut" },
+            { ArcMarket.IdNewsLeak, "arc_news_leak" },
+            { ArcMarket.IdNewsRelease, "arc_news_release" },
+        };
 
         private sealed class PhotoSlot
         {
@@ -31,14 +39,18 @@ namespace DeepSpaceArcade
             internal RawImage Photo;
         }
 
+        /// <summary>注册扩展事件的报纸复古插图（eventId → Textures/ 下的贴图名）。</summary>
+        internal static void Register(string eventId, string textureKey)
+        {
+            if (string.IsNullOrEmpty(eventId) || string.IsNullOrEmpty(textureKey)) return;
+            ArtByEvent[eventId] = textureKey;
+        }
+
         internal static string TextureKeyFor(string eventId)
         {
-            if (eventId == ArcMarket.IdWeekly) return "arc_news_weekly";
-            if (eventId == ArcMarket.IdPga) return "arc_news_pga";
-            if (eventId == ArcMarket.IdGlut) return "arc_news_glut";
-            if (eventId == ArcMarket.IdNewsLeak) return "arc_news_leak";
-            if (eventId == ArcMarket.IdNewsRelease) return "arc_news_release";
-            return null;
+            if (string.IsNullOrEmpty(eventId)) return null;
+            string key;
+            return ArtByEvent.TryGetValue(eventId, out key) ? key : null;
         }
 
         internal static void Clear()

@@ -240,17 +240,65 @@ namespace DeepSpaceArcade
 
         private static bool Write(string next)
         {
+            return ArcSaveStore.WriteRaw(Key, next);
+        }
+    }
+
+    /// <summary>
+    /// 通用命名空间化私有键持久层（底层落盘于 PlayerStore.itemDisplayNameCache，写后回读核实）。
+    /// 供未来新子系统零样板存取独立私有存档键，彻底避免重复手写拆串与空判逻辑。
+    /// </summary>
+    internal static class ArcSaveStore
+    {
+        internal static string ReadRaw(string stateKey)
+        {
+            if (string.IsNullOrEmpty(stateKey)) return "";
+            PlayerStore store = ArcHost.Store;
+            if (store == null || store.itemDisplayNameCache == null) return "";
+            string val;
+            return store.itemDisplayNameCache.TryGetValue(stateKey, out val) ? (val ?? "") : "";
+        }
+
+        internal static bool WriteRaw(string stateKey, string value)
+        {
+            if (string.IsNullOrEmpty(stateKey)) return false;
             PlayerStore store = ArcHost.Store;
             if (store == null || store.itemDisplayNameCache == null)
             {
-                ArcLog.Warn("arcade state write skipped: PlayerStore not ready");
+                ArcLog.Warn("save store write skipped (" + stateKey + "): PlayerStore not ready");
                 return false;
             }
-            store.itemDisplayNameCache[Key] = next;
-            // 写后读回：字典被换掉 / 写入被别处覆盖时，这里立刻就能看出来。
+            string v = value ?? "";
+            store.itemDisplayNameCache[stateKey] = v;
             string readBack;
-            if (!store.itemDisplayNameCache.TryGetValue(Key, out readBack)) return false;
-            return string.Equals(readBack, next, StringComparison.Ordinal);
+            if (!store.itemDisplayNameCache.TryGetValue(stateKey, out readBack)) return false;
+            return string.Equals(readBack, v, StringComparison.Ordinal);
+        }
+
+        internal static Dictionary<string, string> ReadMap(string stateKey, char sep = ';')
+        {
+            Dictionary<string, string> map = new Dictionary<string, string>(StringComparer.Ordinal);
+            string raw = ReadRaw(stateKey);
+            if (string.IsNullOrEmpty(raw)) return map;
+            string[] parts = raw.Split(sep);
+            for (int i = 0; i < parts.Length; i++)
+            {
+                string p = parts[i];
+                if (string.IsNullOrEmpty(p)) continue;
+                int eq = p.IndexOf('=');
+                if (eq <= 0) continue;
+                map[p.Substring(0, eq)] = p.Substring(eq + 1);
+            }
+            return map;
+        }
+
+        internal static bool WriteMap(string stateKey, Dictionary<string, string> map, char sep = ';')
+        {
+            if (map == null || map.Count == 0) return WriteRaw(stateKey, "");
+            List<string> pairs = new List<string>(map.Count);
+            foreach (KeyValuePair<string, string> kv in map)
+                if (!string.IsNullOrEmpty(kv.Key)) pairs.Add(kv.Key + "=" + (kv.Value ?? ""));
+            return WriteRaw(stateKey, string.Join(sep.ToString(), pairs.ToArray()));
         }
     }
 }

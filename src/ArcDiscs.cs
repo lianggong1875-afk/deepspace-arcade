@@ -106,73 +106,60 @@ namespace DeepSpaceArcade
             if (string.IsNullOrEmpty(key)) return null;
             for (int i = 0; i < Titles.Length; i++)
                 if (Titles[i].Key == key) return Titles[i];
+            for (int i = 0; i < _extraTitles.Count; i++)
+                if (_extraTitles[i].Key == key) return _extraTitles[i];
             return null;
         }
 
-        // ================================================================ 注册
-        private static bool _hooked;
-        private static ModItemDirectory _liveDir;
+        // ================================================================ 注册与扩展作品表
+        private static readonly List<Title> _extraTitles = new List<Title>();
+
+        /// <summary>动态追加自定义盒装游戏作品（供未来内容包 / 跨模组 API 零侵入扩展）。</summary>
+        internal static bool RegisterExtraTitle(Title title)
+        {
+            if (title == null || string.IsNullOrEmpty(title.Key) || string.IsNullOrEmpty(title.Name)) return false;
+            if (Find(title.Key) != null) return false;
+            _extraTitles.Add(title);
+            Title captured = title;
+            ArcRegistry.Add(null, captured.GenuineId, () => CreateDisc(captured, true));
+            ArcRegistry.Add(null, captured.PirateId, () => CreateDisc(captured, false));
+            ArcRegistry.SyncLiveDirectory();
+            ArcLog.Info("ArcDiscs: extra title registered -> " + title.Key + " (" + title.Name + ")");
+            return true;
+        }
+
+        /// <summary>返回内置 8 款 + 动态扩展的全部游戏作品。</summary>
+        internal static List<Title> AllTitles()
+        {
+            List<Title> all = new List<Title>(Titles.Length + _extraTitles.Count);
+            all.AddRange(Titles);
+            all.AddRange(_extraTitles);
+            return all;
+        }
 
         internal static void Register()
         {
             try
             {
-                if (!_hooked)
-                {
-                    ModHook.OnModItemDirectoryInit += OnDirectoryInit;
-                    _hooked = true;
-                }
-                RegisterIntoLive();
-                ArcLog.Info("game discs registered: " + Titles.Length + " titles (genuine + pirate) + blank");
+                ArcRegistry.RegisterModule(RegisterEntries);
+                ArcLog.Info("game discs registered: " + (Titles.Length + _extraTitles.Count) + " titles (genuine + pirate) + blank");
             }
             catch (Exception e) { ArcLog.Error("GameDiscs.Register failed", e); }
         }
 
-        private static void OnDirectoryInit(ModItemDirectory dir)
-        {
-            _liveDir = dir;
-            try { RegisterEntries(dir); }
-            catch (Exception e) { ArcLog.Error("GameDiscs.OnDirectoryInit failed", e); }
-        }
+        internal static void Unregister() { }
 
-        internal static void Unregister()
-        {
-            if (_hooked)
-            {
-                ModHook.OnModItemDirectoryInit -= OnDirectoryInit;
-                _hooked = false;
-            }
-            _liveDir = null;
-        }
-
-        internal static void RegisterIntoLive()
-        {
-            ModItemDirectory dir = _liveDir != null ? _liveDir : UnityEngine.Object.FindObjectOfType<ModItemDirectory>();
-            if (dir == null)
-            {
-                ArcLog.Info("ArcDiscs: ModItemDirectory 尚未就绪，等游戏载入后再注册");
-                return;
-            }
-            _liveDir = dir;
-            RegisterEntries(dir);
-            ArcLog.Info("ArcDiscs: entries registered into live directory");
-        }
+        internal static void RegisterIntoLive() => ArcRegistry.SyncLiveDirectory();
 
         internal static void RegisterEntries(ItemDirectory dir)
         {
-            // dir 允许为 null：工厂本身会记在 ArcRegistry 里，
-            // 这样即使引擎目录表坏了，物品也能照常造出来（见 ArcItemFactoryPatch）。
-
-            // 空白盘
             ArcRegistry.Add(dir, IdBlank, CreateBlank);
 
-            // 每款游戏：正版 + 盗版
-            for (int i = 0; i < Titles.Length; i++)
+            List<Title> all = AllTitles();
+            for (int i = 0; i < all.Count; i++)
             {
-                Title t = Titles[i];
-                Title captured = t;
+                Title captured = all[i];
                 ArcRegistry.Add(dir, captured.GenuineId, () => CreateDisc(captured, true));
-
                 ArcRegistry.Add(dir, captured.PirateId, () => CreateDisc(captured, false));
             }
         }
