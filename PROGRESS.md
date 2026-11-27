@@ -9,7 +9,7 @@
 | --- | --- | --- | --- |
 | **最新开发版** | `build\latest`（47 源文件，0 Transpiler） | `27D9CCCDE5A7F2BA01B423A3FEC39C5EF776E43593D141B95606039137415CEA` | 0 警告 0 错误；`appraisal`(142) + `texts`(30) 全绿；**未真机复验** |
 | **最新零能力公开版** | `build\public`（`-PublicRelease`） | `1B8A673C1E428402CAA899E5B79320A506831810ABFA6CB541C67F467993BD0A` | 0 警告 0 错误；`ModScanner` `Refused: False` 空能力；conflict_scan ERROR=0（`GameItem.GetDisplayName` 热点清零）；**未真机复验** |
-| **最新已上线工坊包** | v0.2.2（`3846263529`，2026-11-27） | `80207C47C4DD4604B541AEDB1094357C7A15DE600202EBA80D4BCBC704335521` | Slot 1 双模组共存实测通过 |
+| **最新已上线工坊包** | v0.2.3（r4，`3846263529`，2026-11-28） | `1B8A673C1E428402CAA899E5B79320A506831810ABFA6CB541C67F467993BD0A` | 零能力公开包（174 文件、`fileSize=5924933`、`banned=False`）已安装并发布工坊；**未真机复验** |
 
 宿主 `Assembly-CSharp.dll`：`725CB999D019DFF1FF31BED353C7F9BB8D81A7605A15DE1F80F5A3A6CF7B1D05`
 
@@ -91,6 +91,7 @@
 | r1 | 2026-11-26 | 0.2.0 | [`3846263529`](https://steamcommunity.com/sharedfiles/filedetails/?id=3846263529) | 公开 | `fileSize=5911154`（与本地包 5.6 MB 一致）、`banned=False`、封面已上传、描述 633 字 |
 | r2 | 2026-11-27 | 0.2.1 | [`3846263529`](https://steamcommunity.com/sharedfiles/filedetails/?id=3846263529) | 公开 | `fileSize=5911666`、`banned=False`；更新说明改成公告口吻后单独重传过一次 note（不动内容与描述） |
 | r3 | 2026-11-27 | 0.2.2 | [`3846263529`](https://steamcommunity.com/sharedfiles/filedetails/?id=3846263529) | 公开 | `fileSize=5912178`、`desc length=318`、`banned=False`；修开局特性图标、7699 订货改货到付款、8 张散客立绘清 Mipmap 锐利化（跳过简介改写） |
+| r4 | 2026-11-28 | 0.2.3 | [`3846263529`](https://steamcommunity.com/sharedfiles/filedetails/?id=3846263529) | 公开 | `fileSize=5924933`、`desc length=318`、`banned=False`；电玩/硬件霓虹招牌 + 撤除 `GameItem.GetDisplayName` 热点 + 全面 P0/存档/显存与生态接口升级（174 文件、零能力、未真机复验） |
 
 - 上传账号：凉宫千夏（`76561198227891812`），经本机已登录 Steam 会话调用 `SteamUGC`，未使用任何密码或 API key。
 - 未完成的服务端下载比对：`DownloadItem` 会改写玩家订阅状态，需单独授权，故未执行；目前以 `fileSize` + 本地 `package-sha256.txt` 为准。
