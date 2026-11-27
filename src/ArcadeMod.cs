@@ -77,6 +77,7 @@ namespace DeepSpaceArcade
             ArcPerks.Unregister();
             ArcClients.Unregister();
             ArcPiracy.Unregister();
+            ArcInterop.Unregister();
             ArcRegistry.Shutdown();
             ArcExpressions.ResetSessionState();
             ArcLabeler.ResetSessionState();
@@ -144,6 +145,7 @@ namespace DeepSpaceArcade
             // 它的账走 itemDisplayNameCache 里自己的私有键，和 silver wolf / 行情的键互不覆盖。
             ArcPiracy.Register();
             ArcPortrait.Register();
+            ArcInterop.Register();
             _registered = true;
         }
 
