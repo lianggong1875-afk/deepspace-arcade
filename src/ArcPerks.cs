@@ -32,7 +32,8 @@ namespace DeepSpaceArcade
                         id = IdPawnshop,
                         cost = 3,
                         type = StartingPerk.StartingPerkType.POSITIVE,
-                        iconKey = "arc_burner",
+                        source = ArcadeMod.ModId,
+                        iconKey = IconKey("arc_burner"),
                         rawName = "下层区二手游戏商",
                         rawDescription = "前任店主留下的家当：一台光盘刻录机、五张空白盘，"
                                        + "外加三枚来路不明的刻录源芯片。",
@@ -42,7 +43,8 @@ namespace DeepSpaceArcade
                         id = IdAppraiser,
                         cost = 1,
                         type = StartingPerk.StartingPerkType.NEUTRAL,
-                        iconKey = "arc_manual",
+                        source = ArcadeMod.ModId,
+                        iconKey = IconKey("arc_manual"),
                         rawName = "下层区旧货鉴定人",
                         rawDescription = "一本《下层区游戏盘鉴别手册》，还有一张前任店主收来的"
                                        + "盒装盘 —— 真假你自己看。",
@@ -108,6 +110,23 @@ namespace DeepSpaceArcade
         private static bool SafeActive(string id)
         {
             return !string.IsNullOrEmpty(id) && StartingPerk.IsPerkActive(id);
+        }
+
+        /// <summary>
+        /// 天赋图标的 sprite key 必须写成「模组id:键名」。
+        ///
+        /// StartingPerkIconLoader.GetIcon 走的是 CustomUIManager.GetSprite(iconKey)：
+        /// 裸键名只查全局 spriteDict / SpriteDict / meta_、icons_ 前缀 / 纸张目录，
+        /// **不查任何模组的私有贴图表**。只写 "arc_burner" 必然返回 null，
+        /// 于是 GetIcon 退回 perkIcons["default"] —— 那是新游戏界面的兜底人群剪影，
+        /// 原始像素尺寸远大于 64×64 的槽位，而 NewGameUIElements.FitPixelArt 的
+        /// 整数倍缩放只有下限 Max(1, …) 没有上限，结果就是一张巨大剪影盖住半个天赋格。
+        ///
+        /// GetSprite 里 "modid:spriteKey" 的冒号分支才会转到 GetModSprite 查模组贴图。
+        /// </summary>
+        private static string IconKey(string spriteKey)
+        {
+            return ArcadeMod.ModId + ":" + spriteKey;
         }
 
         /// <summary>开局那一刻的「当前日」：新游戏还没跑过 StartDay 时按第 1 天算。</summary>
