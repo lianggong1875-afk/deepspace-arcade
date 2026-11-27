@@ -10,6 +10,8 @@ namespace DeepSpaceArcade
     {
         private static void Postfix(InspectionUIManager __instance, GameItem gameItem)
         {
+            try { ArcLabeler.SyncDisplayName(gameItem); }
+            catch (Exception e) { ArcLog.Warn("labeler sync name failed: " + e.Message); }
             try { ArcAppraisalPane.Ensure(__instance); }
             catch (Exception e) { ArcLog.Warn("appraisal pane ensure failed: " + e.Message); }
             try { ArcInspect.Show(gameItem); }

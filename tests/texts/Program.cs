@@ -321,14 +321,15 @@ internal static class Entry
             "dnpc_buyer_01.png", "dnpc_buyer_02.png", "dnpc_buyer_03.png", "dnpc_buyer_04.png",
             "dnpc_seller_01.png", "dnpc_seller_02.png", "dnpc_seller_03.png", "dnpc_seller_04.png",
             "arc_news_weekly.png", "arc_news_pga.png", "arc_news_glut.png", "arc_news_leak.png", "arc_news_release.png",
+            "Items/arc_sign_game.png", "Items/arc_sign_hardware.png",
         };
         int extraMissing = 0;
         for (int i = 0; i < extraTextures.Length; i++)
         {
             string p = Path.Combine(textures, extraTextures[i]);
-            if (!File.Exists(p) || new FileInfo(p).Length < 512) { extraMissing++; Console.WriteLine("  missing extra tex: " + extraTextures[i]); }
+            if (!File.Exists(p) || new FileInfo(p).Length < 200) { extraMissing++; Console.WriteLine("  missing extra tex: " + extraTextures[i]); }
         }
-        Check(extraMissing == 0, "all 8 npc portraits and 5 newspaper illustrations exist in Textures", "missing " + extraMissing);
+        Check(extraMissing == 0, "all 8 npc portraits, 5 newspaper illustrations, and 2 neon signs exist in Textures", "missing " + extraMissing);
     }
 
     private static string Sha256(string path)

@@ -1249,7 +1249,9 @@ namespace DeepSpaceArcade
             try
             {
                 string id = ArcLabeler.SafeId(item);
-                return RevealSelfCheckFeatures(id, ArcLabeler.FeaturesOf(item), ArcLabeler.TagsOf(item, id));
+                int revealed = RevealSelfCheckFeatures(id, ArcLabeler.FeaturesOf(item), ArcLabeler.TagsOf(item, id));
+                ArcLabeler.SyncDisplayName(item);
+                return revealed;
             }
             catch (Exception e) { ArcLog.Error("RevealForSelfCheck failed", e); return 0; }
         }
@@ -1278,6 +1280,7 @@ namespace DeepSpaceArcade
                         ArcLog.Warn("ExposeFeature failed: " + inner.Message);
                     }
                 }
+                ArcLabeler.SyncDisplayName(item);
             }
             catch (Exception e) { ArcLog.Error("Expose failed", e); return false; }
             return all;

@@ -420,6 +420,8 @@ namespace DeepSpaceArcade
             catch (Exception e) { ArcLog.Error("ArcHardware.OnGameLoadedLate failed", e); }
             try { ArcConsole.RefreshLoadedConsoles(); }
             catch (Exception e) { ArcLog.Error("ArcHardware console refresh failed", e); }
+            try { ArcLabeler.SyncAllLoadedNames(); }
+            catch (Exception e) { ArcLog.Error("ArcHardware labeler name sync failed", e); }
         }
 
         internal static void Unregister()

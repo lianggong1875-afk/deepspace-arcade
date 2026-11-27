@@ -425,6 +425,12 @@ namespace DeepSpaceArcade
             int hw = 2 + RNG.GetRandomInt(0, 1);
             for (int i = 0; i < hw; i++) Give(RandomHardwareId(), false);
 
+            // 6) 霓虹灯牌：玩家店里还没有就顺带摆出来卖，让电玩/硬件卖家稳定上门。
+            bool hasGameSign = ArcScan.Count(it => it != null && it.identifier == ArcSigns.IdSignGame) > 0;
+            bool hasHwSign = ArcScan.Count(it => it != null && it.identifier == ArcSigns.IdSignHardware) > 0;
+            if (!hasGameSign) Give(ArcSigns.IdSignGame, false);
+            if (!hasHwSign) Give(ArcSigns.IdSignHardware, false);
+
             ArcLog.Info("silver wolf supply stocked (hadBurner=" + hasBurner + ", blanks=" + blanks
                         + ", mirrors=" + chipsPlaced + ", hw=" + hw + ")");
         }

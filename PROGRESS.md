@@ -7,8 +7,8 @@
 
 | | 版本 | DLL SHA-256 | 状态 |
 | --- | --- | --- | --- |
-| **最新开发版** | `build\latest`（46 源文件，0 Transpiler） | `923BF4E185BE24ED1A69731083436BE6C02B76BB8D8E17A7C7173AC657F0FA0F` | 0 警告 0 错误；`appraisal`(142) + `texts`(30) 全绿；**未真机复验** |
-| **最新零能力公开版** | `build\public`（`-PublicRelease`） | `18E09F0FF2C9A07330A5545BFD5CC69D19E2CD6AF96DCC258F67A71C045B710B` | 0 警告 0 错误；`ModScanner` `Refused: False` 空能力；conflict_scan ERROR=0；**未真机复验** |
+| **最新开发版** | `build\latest`（47 源文件，0 Transpiler） | `27D9CCCDE5A7F2BA01B423A3FEC39C5EF776E43593D141B95606039137415CEA` | 0 警告 0 错误；`appraisal`(142) + `texts`(30) 全绿；**未真机复验** |
+| **最新零能力公开版** | `build\public`（`-PublicRelease`） | `1B8A673C1E428402CAA899E5B79320A506831810ABFA6CB541C67F467993BD0A` | 0 警告 0 错误；`ModScanner` `Refused: False` 空能力；conflict_scan ERROR=0（`GameItem.GetDisplayName` 热点清零）；**未真机复验** |
 | **最新已上线工坊包** | v0.2.2（`3846263529`，2026-11-27） | `80207C47C4DD4604B541AEDB1094357C7A15DE600202EBA80D4BCBC704335521` | Slot 1 双模组共存实测通过 |
 
 宿主 `Assembly-CSharp.dll`：`725CB999D019DFF1FF31BED353C7F9BB8D81A7605A15DE1F80F5A3A6CF7B1D05`
@@ -78,6 +78,7 @@
 
 | 阶段 | 摘要 |
 | --- | --- |
+| 085 | **补齐电玩/硬件霓虹灯牌 + 彻底撤除 `GameItem.GetDisplayName` 高风险热点（`feat/arcade-neon-signs`，2026-11-28，未真机复验）**：新增 `ArcSigns.cs` 与两张 32×32 硬边像素灯牌贴图（`arc_sign_game` 电玩霓虹灯牌 150₵、`arc_sign_hardware` 硬件霓虹灯牌 180₵，挂 `IMPORTANT_TAG` + `ShowcaseHelper.InitShowcaseSpecialItem`），订阅原生 `ModHook.OnPlaceInventorInventoryItemLate`（杰克逊博士售卖）与银狼定期供货双渠道可购，并接入 `ShowcaseHelper.GetDisplayCasePrediction` 以 75% 概率定向吸引电玩/硬件卖家（与群友显式定序）；同时彻底删除 `ArcLabelerNamePatch`（`GameItem.GetDisplayName`），改为在贴标签/自检/对质曝光/检视/读档时直接双向同步 `item.name`，全局命名热点归零。 |
 | 084 | **零能力跨模组生态接口上线（`feat/kb-shared-templates-and-interop`，2026-11-28，未真机复验）**：新增 `ArcInterop.cs`（`ModHelper.Expose("deepspace_arcade", "api.v1", ...)` + `OnMessage` 通道 `register_title.v1` / `register_newspaper_art.v1`），零引用零反射支持第三方扩展游戏与报纸插图；同步沉淀 3 份零能力黄金模板至 `工具库/templates/mod-patterns/`（16/16 模板编译与 `ModScanner` 零能力实测通过）。 |
 | 083 | **深模块接缝与扩展口收口（`feat/arcade-deep-seams`，2026-11-28，未真机复验）**：`ArcRegistry` 统一托管 6 个物品目录模块（净删 ~180 行 `_liveDir`/`OnModItemDirectoryInit` 重复样板）；开放 `ArcDiscs.RegisterExtraTitle`、`ArcNewspaperArt.Register`、`ArcMarket.RegisterEventMeta`、`ArcClients.RegisterClient`/`Unregister` 与 `ArcSaveStore` 命名空间化私有键帮手。 |
 | 082 | **全面代码审查 P0 止血与红线撤离（`fix/arcade-p0-audit-fixes`，2026-11-28，未真机复验）**：清零 9 项 P0（盗版标签名、双 Seal、6 处 Unity 假 null、7699 返回死胡同、遣散协程替换、刻录机锁盘恢复、对质关窗/浮窗锚点与轮询/报纸首帧拉伸、8 张散客立绘自愈与旧纹理销毁、ES3 写盘剥离与对称 `OnDisable`），撤离 `GameItem.IsTag` 红线，补齐 34 处 Patch 优先级/签名与整备防剧透，升级离线测试。 |

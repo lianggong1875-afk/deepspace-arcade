@@ -71,6 +71,7 @@ namespace DeepSpaceArcade
             ArcShowcase.Unregister();
             ArcMachines.Unregister();
             ArcStorage.Unregister();
+            ArcSigns.Unregister();
             ArcRefurbish.Unregister();
             ArcRepair.Unregister();
             ArcMarket.Unregister();
@@ -132,6 +133,7 @@ namespace DeepSpaceArcade
             ArcShowcase.Register();
             ArcMachines.Register();
             ArcStorage.Register();
+            ArcSigns.Register();
             ArcRefurbish.Register();
             // 第三批「概率维修」：专用维修零件的工厂 + 目标交互。
             // 它不注册新来客、不碰既有整备/抛光，故障记录挂在机器物件自身的 state 上。

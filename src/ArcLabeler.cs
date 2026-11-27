@@ -191,6 +191,7 @@ namespace DeepSpaceArcade
 
             f.fakeCondition = next;
             f.SetExposed(false);
+            SyncDisplayName(item);
             return true;
         }
 
@@ -300,12 +301,42 @@ namespace DeepSpaceArcade
         internal static string DisplayName(GameItem item, string name)
         {
             if (item == null || string.IsNullOrEmpty(name)) return name;
-            if (!name.EndsWith(ArcDiscs.GenuineNameSuffix, StringComparison.Ordinal)) return name;
             ItemFeature f;
             if (TargetOf(item, out f) != LabelTarget.DiscLicense) return name;
-            if (f.GetCurrentItemCondition()?.identifier != ArcDiscs.CondCounterfeit) return name;
-            string baseName = name.Substring(0, name.Length - ArcDiscs.GenuineNameSuffix.Length);
-            return baseName.Length == 0 ? name : baseName + CounterfeitNameSuffix;
+            bool isCounterfeitShown = f.GetCurrentItemCondition()?.identifier == ArcDiscs.CondCounterfeit;
+            if (isCounterfeitShown)
+            {
+                if (!name.EndsWith(ArcDiscs.GenuineNameSuffix, StringComparison.Ordinal)) return name;
+                string baseName = name.Substring(0, name.Length - ArcDiscs.GenuineNameSuffix.Length);
+                return baseName.Length == 0 ? name : baseName + CounterfeitNameSuffix;
+            }
+            if (name.EndsWith(CounterfeitNameSuffix, StringComparison.Ordinal))
+            {
+                string baseName = name.Substring(0, name.Length - CounterfeitNameSuffix.Length);
+                return baseName.Length == 0 ? name : baseName + ArcDiscs.GenuineNameSuffix;
+            }
+            return name;
+        }
+
+        /// <summary>
+        /// 直接同步盒装光盘的 item.name，避免挂接全局高频热点 GameItem.GetDisplayName。
+        /// 在贴标签、自检/对质曝光、检视打开与读档后调用，双向幂等同步「盒装正版」↔「（仿冒）」。
+        /// </summary>
+        internal static void SyncDisplayName(GameItem item)
+        {
+            if (item == null || string.IsNullOrEmpty(item.name)) return;
+            string next = DisplayName(item, item.name);
+            if (!string.Equals(next, item.name, StringComparison.Ordinal))
+                item.name = next;
+        }
+
+        internal static void SyncAllLoadedNames()
+        {
+            ArcScan.Count(it =>
+            {
+                SyncDisplayName(it);
+                return false;
+            });
         }
     }
 
@@ -409,17 +440,6 @@ namespace DeepSpaceArcade
                     ArcLabeler.ApplyStored(___curItem);
             }
             catch (Exception e) { ArcLog.Error("labeler Repeat patch failed", e); }
-        }
-    }
-
-    [HarmonyPriority(Priority.Low)]
-    [HarmonyPatch(typeof(GameItem), "GetDisplayName", new Type[] { typeof(bool) })]
-    internal static class ArcLabelerNamePatch
-    {
-        private static void Postfix(GameItem __instance, ref string __result)
-        {
-            try { __result = ArcLabeler.DisplayName(__instance, __result); }
-            catch (Exception e) { ArcLog.Error("labeler DisplayName patch failed", e); }
         }
     }
 }
