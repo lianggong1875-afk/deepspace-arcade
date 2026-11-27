@@ -213,6 +213,7 @@ namespace DeepSpaceArcade
     /// </summary>
     [HarmonyPriority(Priority.High)]
     [HarmonyBefore("mod.freya_cornell")]
+    [HarmonyAfter("Lune.ProbablyExtendFramework")]
     [HarmonyPatch(typeof(SpriteDict), "GetSprite")]
     internal static class ArcSpriteDictGetSpritePatch
     {
@@ -242,6 +243,36 @@ namespace DeepSpaceArcade
                 ArcLog.Error("SpriteDict.GetSprite prefix failed", e);
                 return true;
             }
+        }
+
+        /// <summary>
+        /// 兜底：Harmony 里 `Prefix return false` 只跳过原版方法体，**Postfix 照样执行**。
+        /// 工坊的 Probably Extend Framework（`Lune.ProbablyExtendFramework`，裸 id）在同一个方法上
+        /// 有 Postfix，来源仲裁为 Original 时会把 `__result` 覆写成原版图，抹掉我们自愈的立绘。
+        /// 这里用 Priority.Low 的 Postfix 做最终确认：key 是我们的，就一定要返回我们那张图。
+        /// </summary>
+        [HarmonyPriority(Priority.Low)]
+        private static void Postfix(string key, ref Sprite __result)
+        {
+            try
+            {
+                if (!ArcPortrait.IsOurKey(key)) return;
+                SpriteDict dict = SpriteDict.Instance;
+                if (dict == null || dict.spriteDictionary == null) return;
+
+                Sprite ours;
+                if (!dict.spriteDictionary.TryGetValue(key, out ours) || ours == null)
+                {
+                    ArcPortrait.RegisterSprite(key, key);
+                    if (!dict.spriteDictionary.TryGetValue(key, out ours) || ours == null) return;
+                }
+                if (!ReferenceEquals(__result, ours))
+                {
+                    __result = ours;
+                    ArcLog.Info("portrait re-asserted after external override: " + key);
+                }
+            }
+            catch (Exception e) { ArcLog.Error("SpriteDict.GetSprite postfix failed", e); }
         }
     }
 }
