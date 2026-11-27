@@ -13,6 +13,18 @@
 
 宿主 `Assembly-CSharp.dll`：`725CB999D019DFF1FF31BED353C7F9BB8D81A7605A15DE1F80F5A3A6CF7B1D05`
 
+### 本轮改动（2026-11-27，跨模组兼容加固，尚未真机复验）
+
+工坊蒸馏（55 个模组）后按证据做的两处改动，**只影响补丁顺序与立绘兜底，不改任何玩法逻辑**：
+
+| 项 | 改动 | 新 SHA-256 |
+| --- | --- | --- |
+| 开发版 `build\latest` | 6 个 Patch 类加 `[HarmonyPriority(Priority.High)]` + `[HarmonyBefore("mod.freya_cornell")]`；`SprightDict.GetSprite` 增加 `HarmonyAfter("Lune.ProbablyExtendFramework")` 与一个 `Priority.Low` 的兜底 Postfix；`GameItem.GetDisplayName` 加 `Priority.Low` | `F1B65AB3245D63749365D301104170C77001DD852FDAB1AFD56DC5D673BFA09A` |
+| 零能力公开版 `build\public` | 同上（`ModScanner` 复核 `Refused: False`、空能力） | `EE99CD98351C600AE48DE7AB3FF869349937BA5087EAACCE8D1A172488988BEB` |
+
+改动依据与踩坑见 `共享开发\模组制作经验库\07-踩坑台账.md`；立绘规格与三级形态见 `08-立绘接入与PortraitStudio.md` §7。
+**未做真机复验**（本轮只跑了编译 + 零能力扫描 + `appraisal` 142 / `texts` 28 离线测试全绿）。
+
 ## 1. 功能状态总表
 
 图例：✅ 完成 ｜ 🔶 部分真机 / 留人验 ｜ ⬜ 没做 ｜ — 不适用
