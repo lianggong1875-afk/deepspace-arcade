@@ -66,6 +66,21 @@ namespace DeepSpaceArcade
             }
         }
 
+        internal static void Unregister()
+        {
+            if (_hooked)
+            {
+                ModHook.OnNewGameStarted -= OnNewGameStarted;
+                _hooked = false;
+            }
+            if (_registered)
+            {
+                try { StartingPerkList.RemoveModPerks(ArcadeMod.ModId); }
+                catch (Exception e) { ArcLog.Error("perk unregister failed", e); }
+                _registered = false;
+            }
+        }
+
         private static void OnNewGameStarted(string saveId)
         {
             try
@@ -173,7 +188,10 @@ namespace DeepSpaceArcade
                 {
                     GameItem item = DirectoryMaster.Item(id);
                     if (item == null) { ArcLog.Warn("perk item missing: " + id); continue; }
-                    GraphUtils.EmporiumTryAdd(EmporiumEntry.Instance.invElement, item);
+                    if (EmporiumEntry.Instance != null && EmporiumEntry.Instance.invElement != null)
+                        GraphUtils.EmporiumTryAdd(EmporiumEntry.Instance.invElement, item);
+                    else
+                        GraphUtils.EmporiumTryAdd(item);
                     last = item;
                 }
                 catch (Exception e) { ArcLog.Error("perk give failed: " + id, e); }

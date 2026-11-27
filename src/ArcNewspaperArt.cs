@@ -262,8 +262,9 @@ namespace DeepSpaceArcade
             }
 
             slot.Photo.texture = tex;
-            float w = Mathf.Max(1f, slot.Photo.rectTransform.rect.width);
-            float h = Mathf.Max(1f, slot.Photo.rectTransform.rect.height);
+            // 刚改完 Frame.sizeDelta 时子物体 Photo 的 rect 尚未重算（首开为 0x0），直接用已知画框尺寸算比例防首帧拉伸
+            float w = Mathf.Max(1f, Mathf.Floor(frameRect.width) - InsetPixels * 2f);
+            float h = Mathf.Max(1f, Mathf.Floor(frameRect.height) - InsetPixels * 2f);
             slot.Photo.uvRect = CenterCrop(tex.width, tex.height, w / h);
             slot.Frame.gameObject.SetActive(true);
         }

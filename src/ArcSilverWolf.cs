@@ -607,12 +607,12 @@ namespace DeepSpaceArcade
                 Dialogue burnPage = new Dialogue().SetText(name, ArcSilverWolfLines.PhoneGroupBurnPrompt);
                 AddOrderOption(burnPage, client, ArcSilverWolfLines.PhoneOptBurnPack, PackType.BurnPack);
                 AddOrderOption(burnPage, client, ArcSilverWolfLines.PhoneOptMachinePack, PackType.MachinePack);
-                AddBackOption(burnPage, ArcSilverWolfLines.PhoneOptBack);
+                AddBackOption(burnPage, hub, ArcSilverWolfLines.PhoneOptBack);
 
                 Dialogue hwPage = new Dialogue().SetText(name, ArcSilverWolfLines.PhoneGroupHardwarePrompt);
                 AddOrderOption(hwPage, client, ArcSilverWolfLines.PhoneOptHardwarePack, PackType.HardwarePack);
                 AddOrderOption(hwPage, client, ArcSilverWolfLines.PhoneOptRefurbPack, PackType.RefurbPack);
-                AddBackOption(hwPage, ArcSilverWolfLines.PhoneOptBack);
+                AddBackOption(hwPage, hub, ArcSilverWolfLines.PhoneOptBack);
 
                 AddNavigationOption(hub, ArcSilverWolfLines.PhoneOptBurnGroup, burnPage);
                 AddNavigationOption(hub, ArcSilverWolfLines.PhoneOptHardwareGroup, hwPage);
@@ -661,13 +661,12 @@ namespace DeepSpaceArcade
             from.AddChoice(DirectoryMaster.Item("$"), "no choice", "", pick, (Action)null);
         }
 
-        /// <summary>「回去重选」：回到订货中枢。</summary>
-        private static void AddBackOption(Dialogue from, string label)
+        /// <summary>「回去重选」：回到带完整选项的一级订货中枢。</summary>
+        private static void AddBackOption(Dialogue from, Dialogue hub, string label)
         {
-            if (from == null || string.IsNullOrEmpty(label)) return;
-            Dialogue back = new Dialogue().SetText(ArcSilverWolfLines.DisplayName, ArcSilverWolfLines.PhoneHubPrompt);
+            if (from == null || hub == null || string.IsNullOrEmpty(label)) return;
             Dialogue pick = new Dialogue().SetText("PLAYER", label);
-            pick.SetNextDialogue(back);
+            pick.SetNextDialogue(hub);
             from.AddChoice(DirectoryMaster.Item("$"), "no choice", "", pick, (Action)null);
         }
 

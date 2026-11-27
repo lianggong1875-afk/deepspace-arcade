@@ -440,9 +440,24 @@ namespace DeepSpaceArcade
             catch (Exception e) { ArcLog.Error("GameHardware.OnDirectoryInit failed", e); }
         }
 
+        internal static void Unregister()
+        {
+            if (_hooked)
+            {
+                ModHook.OnModItemDirectoryInit -= OnDirectoryInit;
+                _hooked = false;
+            }
+            if (_lateHooked)
+            {
+                ModHook.OnGameLoadedLate -= OnGameLoadedLate;
+                _lateHooked = false;
+            }
+            _liveDir = null;
+        }
+
         internal static void RegisterIntoLive()
         {
-            ModItemDirectory dir = _liveDir ?? UnityEngine.Object.FindObjectOfType<ModItemDirectory>();
+            ModItemDirectory dir = _liveDir != null ? _liveDir : UnityEngine.Object.FindObjectOfType<ModItemDirectory>();
             if (dir == null)
             {
                 ArcLog.Info("ArcHardware: ModItemDirectory 尚未就绪，等游戏载入后再注册");
@@ -597,6 +612,7 @@ namespace DeepSpaceArcade
                 };
                 f.fakeCondition = fresh;
                 f.realCondition = fresh;
+                f.SetPublicDisplay("成色：整备良品");
                 f.SetActualDisplay("成色：整备良品");
                 // 同一操作里把检视痕迹一并抹掉（整备良品 = 没有可指的破绽）
                 ArcInspect.ClearChecks(item);

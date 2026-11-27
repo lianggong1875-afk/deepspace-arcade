@@ -61,6 +61,20 @@ namespace DeepSpaceArcade
         private static StoreClient _shotDeadClient;
 
         private static bool _emptyLeavePending;
+        private static bool _leaveDialogueDone;
+
+        /// <summary>读档 / 禁用 / 热重载时清空全部瞬态会话状态。</summary>
+        internal static void ResetSessionState()
+        {
+            _dealtClient = null;
+            _shotDeadClient = null;
+            _emptyLeavePending = false;
+            _leaveDialogueDone = false;
+            _acceptHosts.Clear();
+        }
+
+        internal static void ClearEmptyLeavePending() { _emptyLeavePending = false; }
+        internal static bool LeaveLineShown { get { return _leaveDialogueDone; } }
 
         // ================================================================ 归属判定
         internal static bool IsOurs(string clientId)
@@ -99,8 +113,15 @@ namespace DeepSpaceArcade
             try
             {
                 bool allowLeaveLines = c.identifier != ArcSilverWolfLines.ClientIdIntro;
-                _emptyLeavePending = false;
-                _shotDeadClient = null;      // 新客户上台，上一位的死讯翻篇
+
+                // 瞬态标记在客户真正上台（OnArrival）时重置，而不是在排队建厂时重置，
+                // 避免同日多客或未出场队列互相污染状态。
+                c.OnArrival = (Action)Delegate.Combine(c.OnArrival, (Action)(() =>
+                {
+                    _emptyLeavePending = false;
+                    _shotDeadClient = null;
+                    _leaveDialogueDone = false;
+                }));
 
                 // ★ 成交的**第一现场**是 onItemSold，不是 onDealAccepted。
                 //
@@ -146,6 +167,7 @@ namespace DeepSpaceArcade
                     {
                         try
                         {
+                            _leaveDialogueDone = true;
                             bool ok = IsDealt(c);
                             Apply(ok ? ArcExpression.Happy : ArcExpression.Sad);
                             string line = ok
@@ -273,10 +295,12 @@ namespace DeepSpaceArcade
         /// </summary>
         internal static void Tick()
         {
+            // O(1) 零分配快速退出：未处于已成交态直接返回
+            if (_dealtClient == null) return;
             try
             {
                 StoreClient bp = CurrentBlueprint();
-                if (bp == null || !IsDealt(bp)) return;
+                if (bp == null || !ReferenceEquals(bp, _dealtClient)) return;
 
                 StoreUIManager ui = StoreUIManager.Instance;
                 if (ui != null && (ui.isShootingMode || ui.isShot)) return;
@@ -284,11 +308,13 @@ namespace DeepSpaceArcade
                 StoreClientMono mono = StoreClientMono.Instance;
                 if (mono == null || mono.image == null || mono.image.sprite == null) return;
 
-                string cur = mono.image.sprite.name;
-                if (cur == ArcSilverWolfLines.SpriteHappy || cur == ArcSilverWolfLines.SpriteAfraid) return;
+                Sprite cur = mono.image.sprite;
+                Sprite happySp = ArcPortrait.Get(ArcSilverWolfLines.SpriteHappy);
+                Sprite afraidSp = ArcPortrait.Get(ArcSilverWolfLines.SpriteAfraid);
+                if (ReferenceEquals(cur, happySp) || ReferenceEquals(cur, afraidSp)) return;
 
                 Apply(ArcExpression.Happy);
-                ArcLog.Info("silver wolf expression guard -> happy (was " + cur + ")");
+                ArcLog.Info("silver wolf expression guard -> happy");
             }
             catch (Exception e) { ArcLog.Error("silver wolf expression tick failed", e); }
         }
@@ -337,32 +363,44 @@ namespace DeepSpaceArcade
             return false;
         }
 
-        // ================================================================ 空手离开
-        /// <summary>切失落表情 + 播一句失落台词。false 表示这次不该补（会放行原流程）。</summary>
-        internal static bool BeginEmptyLeave()
+        // ================================================================ 告别遣散（走 Dialogue.endAction，废除脆弱协程）
+        private static Dialogue BuildFarewell(StoreClient target, string line, bool callNextWhenPossible, bool right, bool interruptDialog)
+        {
+            Dialogue d = new Dialogue().SetText(ArcSilverWolfLines.DisplayName, line);
+            d.endActionDelay = ArcHost.LingerSeconds;
+            d.SetEndAction((Action)(() =>
+            {
+                try
+                {
+                    // 仅当柜台上仍是当初告别的那一位时才执行遣散，绝不误轰下一位客人
+                    StoreClient now = CurrentBlueprint();
+                    if (now == null || !ReferenceEquals(now, target)) return;
+                    _emptyLeavePending = true;
+                    ArcHost.Store?.DismissCurrentClient(callNextWhenPossible, right, interruptDialog);
+                }
+                catch (Exception e) { ArcLog.Error("silver wolf farewell endAction failed", e); }
+            }));
+            return d;
+        }
+
+        /// <summary>切失落表情 + 播一句独立告别台词并由 endAction 遣散。false 表示放行原流程。</summary>
+        internal static bool BeginEmptyLeave(bool callNextWhenPossible, bool right, bool interruptDialog)
         {
             if (IsClientShotDead()) return false;
             try
             {
-                Apply(ArcExpression.Sad);
-                _emptyLeavePending = true;
-                string line = ArcSilverWolfLines.PickLine(ArcSilverWolfLines.LeaveEmptySadLines);
-                if (string.IsNullOrEmpty(line)) return true;
-
-                // 复用客户自己的 allDoneDialogue，而不是再造一个：
-                // 原版（以及本模组挂在 allDoneDialogue.startAction 上的那段）
-                // 也会播这一句，两个 Dialogue 同时上屏就会看到**两层气泡叠在一起**
-                // —— 真机截图里表现为"同一句台词重影且挤在窄气泡里"。
                 StoreClient bp = CurrentBlueprint();
-                Dialogue d = (bp != null && bp.allDoneDialogue != null) ? bp.allDoneDialogue : new Dialogue();
-                d.SetText(ArcSilverWolfLines.DisplayName, line);
+                if (bp == null) return false;
+                Apply(ArcExpression.Sad);
+                string line = ArcSilverWolfLines.PickLine(ArcSilverWolfLines.LeaveEmptySadLines);
+                if (string.IsNullOrEmpty(line)) return false;
 
-                // 已经在屏幕上播着同一句就不要再起一次
-                Dialogue cur = DialogUIManager.Instance == null ? null : DialogUIManager.Instance.currentDialog;
-                if (cur != null && cur.plainText == line) return true;
-
+                if (DialogUIManager.Instance == null) return false;
+                Dialogue d = BuildFarewell(bp, line, callNextWhenPossible, right, interruptDialog);
                 bool started = DialogUIManager.Instance.StartDialogue(d, forcedStart: true);
-                ArcLog.Info("silver wolf empty-leave line started=" + started);
+                if (!started) return false;
+                _leaveDialogueDone = true;
+                ArcLog.Info("silver wolf empty-leave line started");
                 return true;
             }
             catch (Exception e)
@@ -372,28 +410,24 @@ namespace DeepSpaceArcade
             }
         }
 
-        /// <summary>成交后离开：切高兴并确保成交台词一定被说出来。</summary>
-        internal static bool BeginDealLeave()
+        /// <summary>成交后离开：切高兴并由独立告别节点的 endAction 遣散。</summary>
+        internal static bool BeginDealLeave(bool callNextWhenPossible, bool right, bool interruptDialog)
         {
             if (IsClientShotDead()) return false;
             try
             {
+                StoreClient bp = CurrentBlueprint();
+                if (bp == null) return false;
                 Apply(ArcExpression.Happy);
-                // 先立"这次由我们接管"的标记再去说台词：
-                // 离开动作最终会绕回来再调一次 DismissCurrentClient，
-                // 那时如果标记还没立，就会把同一句台词再说一遍并再延时一次（死循环）。
-                _emptyLeavePending = true;
-
                 string line = ArcSilverWolfLines.PickLine(ArcSilverWolfLines.DealHappyLines);
-                if (string.IsNullOrEmpty(line)) return true;
+                if (string.IsNullOrEmpty(line)) return false;
 
-                // 原版 allDoneDialogue 播的可能就是这一句，已经说过就不再重复
-                Dialogue cur = DialogUIManager.Instance == null ? null : DialogUIManager.Instance.currentDialog;
-                if (cur != null && cur.plainText == line) return true;
-
-                Dialogue d = new Dialogue().SetText(ArcSilverWolfLines.DisplayName, line);
+                if (DialogUIManager.Instance == null) return false;
+                Dialogue d = BuildFarewell(bp, line, callNextWhenPossible, right, interruptDialog);
                 bool started = DialogUIManager.Instance.StartDialogue(d, forcedStart: true);
-                ArcLog.Info("silver wolf deal-leave line started=" + started);
+                if (!started) return false;
+                _leaveDialogueDone = true;
+                ArcLog.Info("silver wolf deal-leave line started");
                 return true;
             }
             catch (Exception e)
@@ -404,22 +438,8 @@ namespace DeepSpaceArcade
         }
     }
 
-    /// <summary>
-    /// 成交瞬间：换 sw_happy，并把一句 DealHappyLines 插进对话链。
-    ///
-    /// 原版收尾是 hostLine.SetNextDialogue(结账后那句)（见 StoreClient.OnDealAccepted），
-    /// 所以这里在它之后把我们的台词插在中间：hostLine → 银狼的成交台词 → 原本的收尾。
-    /// 不新开对话框，买卖流程自己会把这几句连着播完，绝不会和别的对话框抢屏。
-    ///
-    /// 两条真机踩出来的护栏：
-    ///   1. 银狼现在已经装了自己的 acceptDealDialogue（那句话本身就是专属成交台词），
-    ///      所以**见到自己的节点就不要再嫁接**，否则同一笔成交连说两遍。
-    ///   2. 业务还没全完成时（玩家还在挑货），原版会补一句通用台词
-    ///      「还有其他想买的吗？」—— 对银狼来说这就是"路人台词"窜戏。
-    ///      银狼的三条线一律跳过这句：Prefix 自己调 onDealAccepted（记账 + 换笑脸）后短路，
-    ///      业务真正做完时才放行原版，让 allDoneDialogue（已挂专属台词）收尾。
-    /// </summary>
-    [HarmonyPatch(typeof(StoreClient), "OnDealAccepted")]
+    [HarmonyPriority(Priority.High)]
+    [HarmonyPatch(typeof(StoreClient), "OnDealAccepted", new Type[] { typeof(Dialogue) })]
     internal static class ArcDealAcceptedPatch
     {
         private static bool Prefix(StoreClient __instance)
@@ -526,7 +546,7 @@ namespace DeepSpaceArcade
     /// </summary>
     [HarmonyPriority(Priority.High)]
     [HarmonyBefore("mod.freya_cornell")]
-    [HarmonyPatch(typeof(PlayerStore), "DismissCurrentClient")]
+    [HarmonyPatch(typeof(PlayerStore), "DismissCurrentClient", new Type[] { typeof(bool), typeof(bool), typeof(bool) })]
     internal static class ArcDismissPatch
     {
         private static bool Prefix(bool callNextWhenPossible, bool right, bool interruptDialog)
@@ -535,7 +555,12 @@ namespace DeepSpaceArcade
             {
                 if (!ArcExpressions.IsCurrentOurs()) return true;
                 if (ArcExpressions.IsClientShotDead()) return true;
-                if (ArcExpressions.EmptyLeavePending) return true;      // 我们自己发起的那次，放行
+                if (ArcExpressions.EmptyLeavePending)
+                {
+                    ArcExpressions.ClearEmptyLeavePending();
+                    return true;      // 我们自己发起的那次，复位标记并放行
+                }
+                if (ArcExpressions.LeaveLineShown) return true;        // allDoneDialogue 或告别台词已播过，直接放行
                 PlayerStore ps = ArcHost.Store;
                 if (ps == null || ps.storeState != PlayerStore.StoreState.OPEN) return true;
 
@@ -544,28 +569,10 @@ namespace DeepSpaceArcade
                 if (bpNow != null && bpNow.identifier == ArcSilverWolfLines.ClientIdIntro) return true;
 
                 bool dealt = ArcExpressions.CurrentDealt;
-                if (dealt)
-                {
-                    if (!ArcExpressions.BeginDealLeave()) return true;
-                }
-                else
-                {
-                    if (!ArcExpressions.BeginEmptyLeave()) return true;
-                }
-
-                // 延时真正遣散：让玩家把那句话看完
-                if (StoreUIManager.Instance != null)
-                {
-                    StoreUIManager.Instance.StartCoroutine(MetaHelper.WaitAndDo(1.8f, () =>
-                    {
-                        try
-                        {
-                            ArcHost.Store?.DismissCurrentClient(callNextWhenPossible, right, interruptDialog);
-                        }
-                        catch (Exception e) { ArcLog.Error("silver wolf delayed dismiss failed", e); }
-                    }));
-                }
-                return false;
+                bool intercepted = dealt
+                    ? ArcExpressions.BeginDealLeave(callNextWhenPossible, right, interruptDialog)
+                    : ArcExpressions.BeginEmptyLeave(callNextWhenPossible, right, interruptDialog);
+                return !intercepted;
             }
             catch (Exception e)
             {
@@ -575,8 +582,10 @@ namespace DeepSpaceArcade
         }
     }
 
-    /// <summary>每帧心跳：成交后把被写回默认图的立绘改回 sw_happy（不再有任何定时回退）。</summary>
-    [HarmonyPatch(typeof(StoreUIManager), "Update")]
+    /// <summary>每帧心跳：成交后把被写回默认图的立绘改回 sw_happy（零分配快速路径）。</summary>
+    [HarmonyPriority(Priority.High)]
+    [HarmonyBefore("mod.freya_cornell")]
+    [HarmonyPatch(typeof(StoreUIManager), "Update", new Type[0])]
     internal static class ArcExpressionTickPatch
     {
         private static void Postfix()
@@ -586,19 +595,9 @@ namespace DeepSpaceArcade
         }
     }
 
-    /// <summary>
-    /// 名字本地化：电话簿 / 对话记录里必须显示「银狼」。
-    ///
-    /// StorePhoneClient.GetLocalizedDisplayName() 走 LocHelper.GetLocalizedClientName(locID)，
-    /// 而 ClientName 表是游戏本体资源，模组写不进去；没命中时原版还会往日志里丢一条
-    /// LOCALIZATION FORMAT FAILED。所以这里对**本模组自己的 key**：
-    ///   Prefix 直接短路（既给对名字，也不刷错误日志），
-    ///   Postfix 再兜一次（万一别的模组先接管了同一个方法）。
-    /// 原版与其他模组的联系人完全不受影响。
-    /// </summary>
     [HarmonyPriority(Priority.High)]
     [HarmonyBefore("mod.freya_cornell")]
-    [HarmonyPatch(typeof(LocHelper), "GetLocalizedClientName")]
+    [HarmonyPatch(typeof(LocHelper), "GetLocalizedClientName", new Type[] { typeof(string) })]
     internal static class ArcClientNamePatch
     {
         internal static bool IsOurNameKey(string key)

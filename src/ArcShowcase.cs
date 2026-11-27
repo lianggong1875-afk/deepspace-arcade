@@ -35,9 +35,22 @@ namespace DeepSpaceArcade
         {
             if (_hooked) return;
             ModHook.OnGameLoadedNormal += ResetRouteMemory;
-            ModHook.OnNewGameStarted += _ => ResetRouteMemory();
+            ModHook.OnNewGameStarted += OnNewGameStarted;
             _hooked = true;
         }
+
+        internal static void Unregister()
+        {
+            if (_hooked)
+            {
+                ModHook.OnGameLoadedNormal -= ResetRouteMemory;
+                ModHook.OnNewGameStarted -= OnNewGameStarted;
+                _hooked = false;
+            }
+            ResetRouteMemory();
+        }
+
+        private static void OnNewGameStarted(string _) => ResetRouteMemory();
 
         private static void ResetRouteMemory()
         {
@@ -234,14 +247,16 @@ namespace DeepSpaceArcade
     }
 
     // ================================================================ Harmony 补丁（纯 Prefix/Postfix）
-    [HarmonyPatch(typeof(ShowcaseHelper), "CreateDisplayCaseAugBuyer")]
+    [HarmonyPriority(Priority.Normal)]
+    [HarmonyPatch(typeof(ShowcaseHelper), "CreateDisplayCaseAugBuyer", new Type[0])]
     internal static class ArcShowcaseAugScopePatch
     {
         private static void Prefix() => ArcShowcase.EnterAug();
         private static void Finalizer() => ArcShowcase.ExitAug();
     }
 
-    [HarmonyPatch(typeof(ShowcaseHelper), "GetDisplayCaseType")]
+    [HarmonyPriority(Priority.Normal)]
+    [HarmonyPatch(typeof(ShowcaseHelper), "GetDisplayCaseType", new Type[0])]
     internal static class ArcShowcaseGetTypesPatch
     {
         private static bool Prefix(ref List<string> __result)
@@ -258,6 +273,7 @@ namespace DeepSpaceArcade
         }
     }
 
+    [HarmonyPriority(Priority.Normal)]
     [HarmonyPatch(typeof(ShowcaseHelper), "CreateClientByStockType", new Type[] { typeof(string) })]
     internal static class ArcShowcaseCreateClientPatch
     {
@@ -285,6 +301,7 @@ namespace DeepSpaceArcade
         }
     }
 
+    [HarmonyPriority(Priority.Normal)]
     [HarmonyPatch(typeof(ShowcaseHelper), "GetTypeTotalValue", new Type[] { typeof(string) })]
     internal static class ArcShowcaseTotalValuePatch
     {
@@ -302,7 +319,8 @@ namespace DeepSpaceArcade
         }
     }
 
-    [HarmonyPatch(typeof(ShowcaseHelper), "HandleDisplayCase")]
+    [HarmonyPriority(Priority.Normal)]
+    [HarmonyPatch(typeof(ShowcaseHelper), "HandleDisplayCase", new Type[0])]
     internal static class ArcShowcaseHandlePatch
     {
         private static void Postfix(List<StoreClient> __result)
@@ -312,6 +330,7 @@ namespace DeepSpaceArcade
         }
     }
 
+    [HarmonyPriority(Priority.Normal)]
     [HarmonyPatch(typeof(TypeHelper), "GetTypeDisplayName", new Type[] { typeof(string) })]
     internal static class ArcShowcaseTypeNamePatch
     {
@@ -324,6 +343,7 @@ namespace DeepSpaceArcade
         }
     }
 
+    [HarmonyPriority(Priority.Normal)]
     [HarmonyPatch(typeof(CommonTooltipHelper), "CreateItemTypeTooltip",
         new Type[] { typeof(RichTextBuilder), typeof(GameItem) })]
     internal static class ArcShowcaseItemTooltipPatch

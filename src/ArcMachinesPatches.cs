@@ -319,6 +319,7 @@ namespace DeepSpaceArcade
         }
     }
 
+    [HarmonyPriority(Priority.Normal)]
     [HarmonyPatch(typeof(GameItemElement), "ValidateSelectLocked", new Type[] { typeof(bool) })]
     internal static class ArcBurnerTrackPatch
     {
@@ -329,6 +330,8 @@ namespace DeepSpaceArcade
         }
     }
 
+    [HarmonyPriority(Priority.High)]
+    [HarmonyBefore("mod.freya_cornell")]
     [HarmonyPatch(typeof(StoreUIManager), "Update", new Type[0])]
     internal static class ArcTickPatch
     {

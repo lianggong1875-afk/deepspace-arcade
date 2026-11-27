@@ -52,9 +52,20 @@ namespace DeepSpaceArcade
             RegisterEntries(dir);
         }
 
+        internal static void Unregister()
+        {
+            if (_hooked)
+            {
+                ModHook.OnModItemDirectoryInit -= OnDirectoryInit;
+                _hooked = false;
+            }
+            _liveDir = null;
+            _checkedInWindow.Clear();
+        }
+
         internal static void RegisterIntoLive()
         {
-            ModItemDirectory dir = _liveDir ?? UnityEngine.Object.FindObjectOfType<ModItemDirectory>();
+            ModItemDirectory dir = _liveDir != null ? _liveDir : UnityEngine.Object.FindObjectOfType<ModItemDirectory>();
             if (dir == null) return;
             _liveDir = dir;
             RegisterEntries(dir);
@@ -223,6 +234,7 @@ namespace DeepSpaceArcade
         }
     }
 
+    [HarmonyPriority(Priority.Normal)]
     [HarmonyPatch(typeof(TooltipUseHelper), "HasUseTooltip",
         new Type[] { typeof(GameItem), typeof(GameItem) })]
     internal static class ArcRepairUseTooltipMayPatch
@@ -239,6 +251,7 @@ namespace DeepSpaceArcade
         }
     }
 
+    [HarmonyPriority(Priority.Normal)]
     [HarmonyPatch(typeof(TooltipUseHelper), "HandleUseTooltip",
         new Type[] { typeof(GameItem), typeof(GameItem), typeof(RichTextBuilder) })]
     internal static class ArcRepairUseTooltipLinePatch

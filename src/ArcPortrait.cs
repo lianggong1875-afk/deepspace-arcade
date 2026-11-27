@@ -44,20 +44,27 @@ namespace DeepSpaceArcade
         };
 
         private static readonly HashSet<string> _registered = new HashSet<string>();
+        private static readonly Dictionary<string, Sprite> _spriteCache = new Dictionary<string, Sprite>(StringComparer.Ordinal);
 
-        /// <summary>热重载准备阶段：只作废标记（此时新实例还没起来）。</summary>
+        /// <summary>热重载准备阶段：清标记并销毁缓存 Sprite，便于按最新贴图重建。</summary>
         internal static void Invalidate()
         {
             _registered.Clear();
+            foreach (KeyValuePair<string, Sprite> kv in _spriteCache)
+            {
+                if (kv.Value != null) UnityEngine.Object.Destroy(kv.Value);
+            }
+            _spriteCache.Clear();
         }
 
-        /// <summary>注册四张立绘（可反复调用，内部按 SpriteDict 实际内容判幂等）。</summary>
+        /// <summary>注册银狼 4 张 + 散客 8 张全部立绘（幂等，O(1) 缓存自愈）。</summary>
         internal static void Register()
         {
-            int ok = 0;
+            int swOk = 0;
             for (int i = 0; i < Keys.Length; i++)
-                if (RegisterSprite(Keys[i], Keys[i])) ok++;
-            ArcLog.Info("silver wolf portraits: " + ok + "/" + Keys.Length + " ready");
+                if (RegisterSprite(Keys[i], Keys[i])) swOk++;
+            ArcLog.Info("silver wolf portraits: " + swOk + "/" + Keys.Length + " ready");
+            ArcNpcPortraits.Register();
         }
 
         /// <summary>
@@ -77,6 +84,22 @@ namespace DeepSpaceArcade
             }
             try
             {
+                SpriteDict dict = SpriteDict.Instance;
+                if (dict == null || dict.spriteDictionary == null)
+                {
+                    ArcLog.Warn("portrait: SpriteDict not ready, skip " + spriteKey);
+                    return false;
+                }
+
+                // O(1) 零分配自愈：SpriteDict 跨天/读档重建时直接复用已创建的锐利 Sprite
+                Sprite cached;
+                if (_spriteCache.TryGetValue(spriteKey, out cached) && cached != null && ArcAssets.IsCrisp(cached.texture))
+                {
+                    dict.spriteDictionary[spriteKey] = cached;
+                    _registered.Add(spriteKey);
+                    return true;
+                }
+
                 LoadedMod mod = ModLoader.Mods.Find(
                     m => m.Manifest != null && m.Manifest.ID == ArcCore.ModId);
                 if (mod == null)
@@ -85,12 +108,6 @@ namespace DeepSpaceArcade
                     return false;
                 }
 
-                // ★ 关键：这里**不能**直接拿 mod.Textures[key] 就用。
-                //   冷启动时 ModLoader 用 new Texture2D(2, 2, RGBA32, mipChain: true) 解出来的图
-                //   已经烤进了一整套 Mipmap；只改 filterMode 管不到"用哪一级 mipmap"，
-                //   柜台尺寸下 GPU 照样采样低级 mipmap，像素画糊成毛玻璃。
-                //   EnsureCrispPortraitTexture 检测到 mipmapCount > 1 就按磁盘 PNG 重新无 Mipmap
-                //   解码，并写回 mod.Textures[key]，让下面 Sprite.Create 拿到干净贴图。
                 Texture2D tex = ArcAssets.EnsureCrispPortraitTexture(textureKey);
                 if (tex == null)
                 {
@@ -98,7 +115,6 @@ namespace DeepSpaceArcade
                     return false;
                 }
 
-                // 双保险：Point（像素硬边）+ Clamp（缩放时不循环采样边缘像素）
                 try
                 {
                     tex.filterMode = FilterMode.Point;
@@ -111,7 +127,6 @@ namespace DeepSpaceArcade
                     ArcLog.Error("portrait " + spriteKey + " still has " + tex.mipmapCount
                                  + " mip levels — it WILL look blurry");
 
-                // PPU 按整图高度算：世界高恒等于 TargetCharacterHeight
                 float ppu = tex.height / TargetCharacterHeight;
                 Vector2 pivot = new Vector2(PivotWidthRatio, PivotHeightRatio);
 
@@ -127,12 +142,11 @@ namespace DeepSpaceArcade
                 }
                 sprite.name = spriteKey;
 
-                SpriteDict dict = SpriteDict.Instance;
-                if (dict == null || dict.spriteDictionary == null)
-                {
-                    ArcLog.Warn("portrait: SpriteDict not ready, skip " + spriteKey);
-                    return false;
-                }
+                Sprite oldCached;
+                if (_spriteCache.TryGetValue(spriteKey, out oldCached) && oldCached != null && !ReferenceEquals(oldCached, sprite))
+                    UnityEngine.Object.Destroy(oldCached);
+                _spriteCache[spriteKey] = sprite;
+
                 dict.spriteDictionary[spriteKey] = sprite;
                 _registered.Add(spriteKey);
 
@@ -189,32 +203,26 @@ namespace DeepSpaceArcade
             return null;
         }
 
-        /// <summary>是不是本模组的立绘 key（高频路径上的快速过滤）。</summary>
+        /// <summary>是不是本模组的立绘 key（覆盖银狼 4 张 sw_* 与散客 8 张 dnpc_*）。</summary>
         internal static bool IsOurKey(string key)
         {
             if (string.IsNullOrEmpty(key)) return false;
-            if (key.Length < 3 || key[0] != 's' || key[1] != 'w' || key[2] != '_') return false;
-            for (int i = 0; i < Keys.Length; i++)
-                if (Keys[i] == key) return true;
+            if (key.StartsWith("sw_", StringComparison.Ordinal))
+            {
+                for (int i = 0; i < Keys.Length; i++)
+                    if (Keys[i] == key) return true;
+                return false;
+            }
+            if (key.StartsWith("dnpc_", StringComparison.Ordinal))
+                return ArcNpcPortraits.IsNpcKey(key);
             return false;
         }
     }
 
-    /// <summary>
-    /// 立绘取图兜底。
-    ///
-    /// 原版 SpriteDict.GetSprite 在 key 不存在时会**回退到随机拾荒者立绘**并打警告
-    /// —— 这正是"银狼忽然变成路人脸"的根源（游戏在结束一天 / 载入存档时会重建 SpriteDict，
-    /// 运行时塞进去的 key 会丢）。
-    ///
-    /// 所以这里用 Prefix 接管本模组那几个 key：
-    ///   · key 还在  → 走原方法；
-    ///   · key 丢了  → 现场补注册再返回，绝不回退成路人。
-    /// </summary>
     [HarmonyPriority(Priority.High)]
     [HarmonyBefore("mod.freya_cornell")]
     [HarmonyAfter("Lune.ProbablyExtendFramework")]
-    [HarmonyPatch(typeof(SpriteDict), "GetSprite")]
+    [HarmonyPatch(typeof(SpriteDict), "GetSprite", new Type[] { typeof(string) })]
     internal static class ArcSpriteDictGetSpritePatch
     {
         private static bool Prefix(string key, ref Sprite __result)

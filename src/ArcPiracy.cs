@@ -166,7 +166,11 @@ namespace DeepSpaceArcade
         {
             if (!item.IsTag(ArcShowcase.TagGameGoods)) return false;
             if (ArcDiscs.TitleOf(item) == null || ArcDiscs.IsRealGenuine(item)) return false;
-            if (GeneralHelper.IsItemLocked(item) || item.IsTag("HIDDEN_TAG") || item.IsTag("STOLEN_ITEM_TAG"))
+            if (GeneralHelper.IsItemLocked(item)
+                || item.IsTag("ITEM_HIDDEN_TAG")
+                || item.IsTag("ITEM_BEHIND_LOCK_TAG")
+                || item.IsTag("LOCKED_TAG")
+                || item.IsTag("STOLEN_TAG"))
                 return false;
             return true;
         }
@@ -385,9 +389,30 @@ namespace DeepSpaceArcade
             c.CompleteClientCreation(true);
             return c;
         }
+        internal static void Unregister()
+        {
+            if (_hooked)
+            {
+                ModHook.OnGameLoadedNormal -= ResetRuntime;
+                ModHook.OnGenerateCustomerLate -= OnDailyTick;
+                _hooked = false;
+            }
+            ResetRuntime();
+            try
+            {
+                if (StoreClientListDict.storeClientDict != null)
+                {
+                    StoreClientListDict.storeClientDict.Remove(IdLetterCourier);
+                    StoreClientListDict.storeClientDict.Remove(IdJudge);
+                }
+            }
+            catch (Exception e) { ArcLog.Error("piracy unregister clients failed", e); }
+        }
+
+        // ================================================================ Harmony 补丁
     }
 
-    // ================================================================ Harmony 补丁
+    [HarmonyPriority(Priority.Normal)]
     [HarmonyPatch(typeof(ContrabandHelper), "StartInspection", new Type[] { typeof(int), typeof(bool) })]
     internal static class ArcPiracyInspectionPatch
     {
@@ -404,6 +429,7 @@ namespace DeepSpaceArcade
         }
     }
 
+    [HarmonyPriority(Priority.Normal)]
     [HarmonyPatch(typeof(ContrabandHelper), "DisposeContraband", new Type[] { typeof(List<GameItem>) })]
     internal static class ArcPiracyDisposePatch
     {
@@ -414,6 +440,7 @@ namespace DeepSpaceArcade
         }
     }
 
+    [HarmonyPriority(Priority.Normal)]
     [HarmonyPatch(typeof(HealthData), "RollLuck", new Type[0])]
     internal static class ArcPiracyLuckPatch
     {
@@ -424,6 +451,7 @@ namespace DeepSpaceArcade
         }
     }
 
+    [HarmonyPriority(Priority.Normal)]
     [HarmonyPatch(typeof(PlayerStore), "GetNextClient", new Type[0])]
     internal static class ArcPiracyArrivalPatch
     {
@@ -438,18 +466,21 @@ namespace DeepSpaceArcade
         }
     }
 
+    [HarmonyPriority(Priority.Normal)]
     [HarmonyPatch(typeof(PlayerStore), "ExecuteGameOver", new Type[] { typeof(string) })]
     internal static class ArcPiracyGameOverPatch
     {
         private static void Prefix() => ArcPiracy.NoteVanillaGameOver();
     }
 
+    [HarmonyPriority(Priority.Normal)]
     [HarmonyPatch(typeof(StoreClientDialogList), "SecurityDialogInspectionArrest", new Type[0])]
     internal static class ArcPiracyArrestPatch
     {
         private static void Prefix() => ArcPiracy.ObserveVanillaArrest();
     }
 
+    [HarmonyPriority(Priority.Normal)]
     [HarmonyPatch(typeof(StoreClientDialogList), "SecurityDialogInspectionGrace", new Type[0])]
     internal static class ArcPiracyGracePatch
     {

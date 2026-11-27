@@ -69,9 +69,26 @@ namespace DeepSpaceArcade
             catch (Exception e) { ArcLog.Error("ArcMachines.OnDirectoryInit failed", e); }
         }
 
+        internal static void Unregister()
+        {
+            if (_hooked)
+            {
+                ModHook.OnModItemDirectoryInit -= OnDirectoryInit;
+                _hooked = false;
+            }
+            _liveDir = null;
+            ResetSessionState();
+        }
+
+        internal static void ResetSessionState()
+        {
+            _lockedBlank.Clear();
+            _blockedBurners.Clear();
+        }
+
         internal static void RegisterIntoLive()
         {
-            ModItemDirectory dir = _liveDir ?? UnityEngine.Object.FindObjectOfType<ModItemDirectory>();
+            ModItemDirectory dir = _liveDir != null ? _liveDir : UnityEngine.Object.FindObjectOfType<ModItemDirectory>();
             if (dir == null) { ArcLog.Info("ArcMachines: ModItemDirectory 尚未就绪"); return; }
             _liveDir = dir;
             RegisterEntries(dir);
@@ -118,9 +135,8 @@ namespace DeepSpaceArcade
             inputGrid.slotPriorityFunc = (GameItem _, GameInventory _, SlotMarker _) => 2;
             noteSlot.slotPriorityFunc = (GameItem _, GameInventory _, SlotMarker _) => 3;
 
-            // 便签槽：原版机器最右边那张"使用说明纸条"，只收 postit
-            noteSlot.mayInventoryAddItemFunc = (GameItem gi, GameInventory _) => gi.identifier.Equals("postit");
-            noteSlot.SetBackgroundFadeSprite("Items/items_tool", "postit");
+            // 便签槽：走原版标准 MachineHelper.SetupManualSlot
+            MachineHelper.SetupManualSlot(noteSlot);
 
             PixelWindow window = MachineHelper.CreateMachineryWindow(
                 true,
@@ -141,40 +157,24 @@ namespace DeepSpaceArcade
             item.EnableTag(TagBurner);
             item.EnableTag("CONTAINER_TAG");
             item.EnableTag("STANDARD_MACHINE_TAG");
+            item.EnableTag("TURBO_BOOST_ELIGIBLE_TAG");
             ArcTypes.Set(item, ArcTypes.Machine);
 
             // 只接受刻录源芯片与空白盘
-            try { ContainerHelper.AllowOnlyTaggedItem(chipSlot, TagBurnChip, true); }
-            catch (Exception e) { ArcLog.Warn("burner chip slot filter: " + e.Message); }
-            // 「待刻盘」格必须按 **物品 ID** 过滤。
-            // 原版 ContainerHelper.AllowOnlyTaggedItem 查的是标签，而空白盘工厂只挂了
-            // GAME_DISC_TAG（原版目录也只赋 identifier、不会自动补同名标签），
-            // 之前那版写成 AllowOnlyTaggedItem(inputGrid, "gd_blank", true) 的结果就是
-            // 玩家自己的空白盘全被挡在门外，跨窗也拖不进去。
-            try
-            {
-                inputGrid.mayInventoryAddItemFunc = (GameItem it, GameInventory _) =>
-                    it != null
-                    && GeneralHelper.IsItemOwned(it)
-                    && !it.IsTag("CONTAINER_TAG")
-                    && it.identifier == ArcDiscs.IdBlank;
-            }
-            catch (Exception e) { ArcLog.Warn("burner input filter: " + e.Message); }
-            try { ContainerHelper.AllowOnlyTaggedItemsOr(outputGrid, new[] { ArcDiscs.TagDisc }, false); }
-            catch (Exception e) { ArcLog.Warn("burner output filter: " + e.Message); }
-            // 模组槽：沿用原版「通用模组 + 打印机模组」
-            try
-            {
-                ContainerHelper.AllowOnlyTaggedItemsOr(moduleGrid,
-                    new[] { "MODULE_TYPE_UNIVERSAL", "MODULE_TYPE_PRINTER" }, true);
-            }
-            catch (Exception e) { ArcLog.Warn("burner module filter: " + e.Message); }
+            ContainerHelper.AllowOnlyTaggedItem(chipSlot, TagBurnChip, true);
+            inputGrid.mayInventoryAddItemFunc = (GameItem it, GameInventory _) =>
+                it != null
+                && GeneralHelper.IsItemOwned(it)
+                && !it.IsTag("CONTAINER_TAG")
+                && it.identifier == ArcDiscs.IdBlank;
+            ContainerHelper.AllowOnlyTaggedItemsOr(outputGrid, new[] { ArcDiscs.TagDisc }, false);
+
+            // 模组槽：复用原版标准 MachineHelper.SetupModuleBay（通用模组 + 打印机模组）
+            MachineHelper.SetupModuleBay(moduleGrid, item, null, new[] { "MODULE_TYPE_UNIVERSAL", "MODULE_TYPE_PRINTER" });
 
             // 电池槽 + 芯片底图
-            try { MachineHelper.SetupBatterySlot(powerSlot, item); }
-            catch (Exception e) { ArcLog.Warn("SetupBatterySlot: " + e.Message); }
-            try { chipSlot.SetBackgroundFadeSprite("Items/items_tool", "printer_chip_pistol"); }
-            catch (Exception e) { ArcLog.Warn("chip fade sprite: " + e.Message); }
+            MachineHelper.SetupBatterySlot(powerSlot, item);
+            chipSlot.SetBackgroundFadeSprite("Items/items_tool", "printer_chip_pistol");
 
             Action<GameItem, GameInventory, SlotMarker> refreshAnim = (GameItem _, GameInventory __, SlotMarker ___) =>
             {
@@ -184,36 +184,6 @@ namespace DeepSpaceArcade
             powerSlot.onSlotRemoveItemFunc = (Action<GameItem, GameInventory, SlotMarker>)Delegate.Combine(powerSlot.onSlotRemoveItemFunc, refreshAnim);
             inputGrid.onSlotAddItemFunc = (Action<GameItem, GameInventory, SlotMarker>)Delegate.Combine(inputGrid.onSlotAddItemFunc, refreshAnim);
             inputGrid.onSlotRemoveItemFunc = (Action<GameItem, GameInventory, SlotMarker>)Delegate.Combine(inputGrid.onSlotRemoveItemFunc, refreshAnim);
-
-            // 模组槽联动：装卸模组实时重算速度、耗电与成盘水准
-            moduleGrid.onSlotAddItemEndFunc = (GameItem addedItem, GameInventory parentInventory, SlotMarker slot) =>
-            {
-                try
-                {
-                    ModuleEffectHelper.OnAddedModuleToGrid(addedItem, item, moduleGrid.childItems);
-                    if (addedItem != null && addedItem.IsTag("MODULE_TAG"))
-                    {
-                        ModuleHelper.ComputeModuleEffect(moduleGrid, addedItem, item);
-                        ModuleHelper.ApplyBasicModuleEffect(moduleGrid, addedItem, item);
-                    }
-                    MachineryHelper.UpdatePowerUsageProcessTypeMachine(item);
-                }
-                catch (Exception e) { ArcLog.Warn("burner module add: " + e.Message); }
-            };
-            moduleGrid.onSlotRemoveItemEndFunc = (GameItem removedItem, GameInventory parentInventory, SlotMarker slot) =>
-            {
-                try
-                {
-                    ModuleEffectHelper.OnRemovedModuleFromGrid(removedItem, item, moduleGrid.childItems);
-                    if (removedItem != null && removedItem.IsTag("MODULE_TAG"))
-                    {
-                        ModuleHelper.ComputeModuleEffect(moduleGrid, removedItem, item);
-                        ModuleHelper.ApplyBasicModuleEffect(moduleGrid, removedItem, item);
-                    }
-                    MachineryHelper.UpdatePowerUsageProcessTypeMachine(item);
-                }
-                catch (Exception e) { ArcLog.Warn("burner module remove: " + e.Message); }
-            };
 
             // 芯片插拔音效 + 动画状态即时刷新
             chipSlot.onSlotAddItemFunc = (Action<GameItem, GameInventory, SlotMarker>)Delegate.Combine(
@@ -322,11 +292,11 @@ namespace DeepSpaceArcade
                     {
                         // 在制作业不是「有效开工」：不判启动故障。
                         ArcRepair.LeaveReadyWindow(machineItem);
-                        // 读档后 _lockedBlank 是空的（内存态），但格子里的盘仍是锁定状态，
-                        // 把它找回来，否则这次作业全程都读不到进度。
+                        // 读档后 _lockedBlank 是空的（内存态），但格子里的盘仍是锁定状态：
+                        // 必须优先认出真正被 LockItem 锁住的那一张，否则 >=2 张空白盘时会错绑并永久锁死原盘。
                         if (!_lockedBlank.ContainsKey(machineItem))
                         {
-                            GameItem recovering = FindBlankToUse(inputGrid);
+                            GameItem recovering = FindBlankToUse(inputGrid, preferLocked: true);
                             if (recovering != null) _lockedBlank[machineItem] = recovering;
                         }
                         // 旧在制作业：每 tick 在扣电/推进/产出之前先核「同作业 + 真插槽 + 完整配方」。
@@ -375,15 +345,27 @@ namespace DeepSpaceArcade
         /// </summary>
         private static readonly Dictionary<GameItem, GameItem> _lockedBlank = new Dictionary<GameItem, GameItem>();
 
-        private static GameItem FindBlankToUse(GameGridInventory inputGrid)
+        private static GameItem FindBlankToUse(GameGridInventory inputGrid, bool preferLocked = false)
         {
             if (inputGrid == null || inputGrid.childItems == null) return null;
+            GameItem firstFallback = null;
             for (int i = 0; i < inputGrid.childItems.Count; i++)
             {
                 GameItem it = inputGrid.childItems[i];
-                if (it != null && it.identifier == ArcDiscs.IdBlank) return it;
+                if (it == null || it.identifier != ArcDiscs.IdBlank) continue;
+                bool locked = GeneralHelper.IsItemLocked(it);
+                if (preferLocked)
+                {
+                    if (locked) return it;
+                    if (firstFallback == null) firstFallback = it;
+                }
+                else
+                {
+                    if (!locked) return it;
+                    if (firstFallback == null) firstFallback = it;
+                }
             }
-            return null;
+            return firstFallback;
         }
 
         /// <summary>把进度写进被锁的那张空白盘，鼠标悬停即可读出。</summary>
@@ -539,6 +521,7 @@ namespace DeepSpaceArcade
                 note.flavorText = "前任店主手写的，纸角已经发脆。";
                 ArcTypes.Set(note, ArcTypes.Document);
                 note.EnableTag("IMPORTANT_TAG");
+                note.EnableTag("MACHINE_MANUAL_TAG");
                 note.unitValue = 0L;
             }
             catch (Exception e) { ArcLog.Warn("burner note text failed: " + e.Message); }

@@ -17,19 +17,19 @@ namespace DeepSpaceArcade
 
         private bool _registered;
         private bool _hookedLoaded;
+        private bool _typesAudited;
 
         public void Init(ModManifest manifest)
         {
             try
             {
+                ArcCore.SetVersion(manifest);
                 ArcLog.Init(manifest);
                 ArcLog.Info("Init v" + ArcCore.Version + " (" + ModId + ")");
                 // 先补磁盘贴图：ModLoader 只在加载那一刻扫一次 Textures，
                 // 之后补进目录的新图（新立绘 / 新图标）必须由我们自己补读。
                 ArcAssets.EnsureFromDisk("init");
-                // 物品类型自检：逐个打印「类型常量 = 中文译名」，
-                // 任何一条不是原版合法类型都会当场报错（真机蓝字 [Translation Error] 的根因）。
-                ArcTypes.Audit();
+                // 物品类型本地化自检推迟至 OnGameLoaded 首次执行，避免 Init 阶段本地化表未就绪误报。
                 EnsureRegistered();
             }
             catch (Exception e) { ArcLog.Error("Init failed", e); }
@@ -47,19 +47,18 @@ namespace DeepSpaceArcade
 
         public void OnDisable()
         {
-            if (_hookedLoaded)
-            {
-                ModHook.OnGameLoadedNormal -= OnGameLoaded;
-                _hookedLoaded = false;
-            }
-            _registered = false;
-            ArcInspect.Hide();
-            ArcBurnerAnim.Clear();
-            ArcNewspaperArt.Clear();
+            ShutdownAll(destroyViews: true);
             ArcLog.Info("OnDisable");
         }
 
         public void HotReloadPrepare()
+        {
+            ShutdownAll(destroyViews: true);
+            ArcPortrait.Invalidate();
+            ArcLog.Info("HotReloadPrepare");
+        }
+
+        private void ShutdownAll(bool destroyViews)
         {
             if (_hookedLoaded)
             {
@@ -67,11 +66,23 @@ namespace DeepSpaceArcade
                 _hookedLoaded = false;
             }
             _registered = false;
-            ArcInspect.Hide();
+            ArcDiscs.Unregister();
+            ArcHardware.Unregister();
+            ArcShowcase.Unregister();
+            ArcMachines.Unregister();
+            ArcStorage.Unregister();
+            ArcRefurbish.Unregister();
+            ArcRepair.Unregister();
+            ArcMarket.Unregister();
+            ArcPerks.Unregister();
+            ArcPiracy.Unregister();
+            ArcRegistry.Shutdown();
+            ArcExpressions.ResetSessionState();
+            ArcLabeler.ResetSessionState();
+            if (destroyViews) ArcInspect.DisposeView();
+            else ArcInspect.Hide();
             ArcBurnerAnim.Clear();
             ArcNewspaperArt.Clear();
-            ArcPortrait.Invalidate();
-            ArcLog.Info("HotReloadPrepare");
         }
 
         public void HotReloadActivate()
@@ -132,8 +143,6 @@ namespace DeepSpaceArcade
             // 它的账走 itemDisplayNameCache 里自己的私有键，和 silver wolf / 行情的键互不覆盖。
             ArcPiracy.Register();
             ArcPortrait.Register();
-            // 顾客立绘：八张半身像塞进 SpriteDict（规格照群友模组的 DspPortrait，世界高 1.54）
-            ArcNpcPortraits.Register();
             _registered = true;
         }
 
@@ -142,21 +151,27 @@ namespace DeepSpaceArcade
             try
             {
                 ArcLog.Info("OnGameLoadedNormal -> re-register items");
-                // 情报报价只属于某一个存档的某一天：换档/读档先把进程内那份丢掉。
+                if (!_typesAudited)
+                {
+                    _typesAudited = true;
+                    ArcTypes.Audit();
+                }
+                // 换档/读档统一重置进程内瞬态，防止跨档污染（ArcPiracy.ResetRuntime 与 ArcMarket.RunDay 已由各自 OnGameLoadedNormal 订阅执行，此处不双跑）
                 ArcIntel.Reset();
-                // 罚没的一次性执行开关（原版终局优先、裁决至多一次、保释提交锁）不能跨档复活；
-                // 台账本身跟着存档走，这里**不**清账。
-                ArcPiracy.ResetRuntime();
+                ArcMachines.ResetSessionState();
+                ArcRepair.OnWorldLoaded();
+                ArcExpressions.ResetSessionState();
+                ArcLabeler.ResetSessionState();
+                ArcInspect.Hide();
+
                 ArcDiscs.RegisterIntoLive();
                 ArcHardware.RegisterIntoLive();
                 ArcMachines.RegisterIntoLive();
                 ArcStorage.RegisterIntoLive();
                 ArcRefurbish.RegisterIntoLive();
                 ArcRepair.RegisterIntoLive();
-                ArcRelease.Refresh(ArcMarket.Today());
-                // 立绘会被游戏重建的 SpriteDict 丢掉，读档后补注册一次
+                // 立绘会被游戏重建的 SpriteDict 丢掉，读档后补注册一次（含银狼 4 张 + 散客 8 张）
                 ArcPortrait.Register();
-                ArcNpcPortraits.Register();
                 // 物品目录同理：读档会重建目录实例，工厂没补回去就会全变成空白占位物品
                 ArcRegistry.ForceNow("game loaded");
                 ArcBurnerAnim.Clear();
@@ -168,9 +183,15 @@ namespace DeepSpaceArcade
 
     internal static class ArcCore
     {
-        // 与 manifest.xml 的版本号保持一致
-        internal const string Version = "0.2.0";
+        private static string _version = "0.2.2";
+        internal static string Version { get { return _version; } }
         internal static string ModId { get { return ArcadeMod.ModId; } }
+
+        internal static void SetVersion(ModManifest manifest)
+        {
+            if (manifest != null && !string.IsNullOrEmpty(manifest.ModVersion))
+                _version = manifest.ModVersion;
+        }
     }
 
     /// <summary>本模组独立日志（只用引擎日志，零外部依赖）。</summary>

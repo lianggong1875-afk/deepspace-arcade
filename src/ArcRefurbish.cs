@@ -56,9 +56,19 @@ namespace DeepSpaceArcade
             catch (Exception e) { ArcLog.Error("ArcRefurbish.OnDirectoryInit failed", e); }
         }
 
+        internal static void Unregister()
+        {
+            if (_hooked)
+            {
+                ModHook.OnModItemDirectoryInit -= OnDirectoryInit;
+                _hooked = false;
+            }
+            _liveDir = null;
+        }
+
         internal static void RegisterIntoLive()
         {
-            ModItemDirectory dir = _liveDir ?? UnityEngine.Object.FindObjectOfType<ModItemDirectory>();
+            ModItemDirectory dir = _liveDir != null ? _liveDir : UnityEngine.Object.FindObjectOfType<ModItemDirectory>();
             if (dir == null) { ArcLog.Info("ArcRefurbish: ModItemDirectory 尚未就绪"); return; }
             _liveDir = dir;
             RegisterEntries(dir);
@@ -92,13 +102,20 @@ namespace DeepSpaceArcade
             // 万一以后重画图标把边缘画空了，也不至于变成"没有格子"的物品。
             item.SetShape(new GridShapeBuilder().SetDataFill(2, 2, 1));
 
-            item.mayThisTargetItemFunc = (GameItem s, GameItem t) => CanRefurbishTarget(t);
-            item.canThisTargetItemFunc = (GameItem s, GameItem t) => CanRefurbishTarget(t);
+            item.mayThisTargetItemFunc = (GameItem s, GameItem t) => CanHoverRefurbishTarget(t);
+            item.canThisTargetItemFunc = (GameItem s, GameItem t) => CanHoverRefurbishTarget(t);
             item.onThisTargetItemFunc = (GameItem s, GameItem t) =>
             {
                 try
                 {
-                    if (!CanRefurbishTarget(t)) return;
+                    if (!CanHoverRefurbishTarget(t)) return;
+                    // 防剧透：悬停阶段不靠 realCondition 暴露真假，真正松手执行时才检查真实成色。
+                    // 若实际已是全新/整备良品则不消耗套件，避免白白浪费耗材。
+                    if (!ArcHardware.IsRefurbished(t))
+                    {
+                        ArcLog.Info("refurb kit skipped: target is already mint/new " + (t.identifier ?? "?"));
+                        return;
+                    }
                     if (!ArcHardware.RepairToGood(t))
                     {
                         ArcLog.Warn("refurb kit: RepairToGood returned false");
@@ -114,7 +131,20 @@ namespace DeepSpaceArcade
             return item;
         }
 
-        /// <summary>只对"玩家拥有的翻新硬件"生效：全新件和整备良品不该被白吃一件耗材。</summary>
+        /// <summary>悬停可用判定：只看“玩家拥有的硬件”且未处于已揭露非翻新态，绝不提前读取 realCondition 防剧透。</summary>
+        internal static bool CanHoverRefurbishTarget(GameItem target)
+        {
+            if (target == null) return false;
+            if (!ArcHardware.IsHardware(target)) return false;
+            if (!GeneralHelper.IsItemOwned(target)) return false;
+            ItemFeature cond = target.FindItemFeatureByCategory(ArcHardware.CategoryCondition);
+            if (cond != null && cond.IsExposed() && cond.realCondition != null
+                && cond.realCondition.identifier != ArcHardware.CondRefurb)
+                return false;
+            return true;
+        }
+
+        /// <summary>实际整备资格（纯真相判定，供业务与测试使用）。</summary>
         internal static bool CanRefurbishTarget(GameItem target)
         {
             if (target == null) return false;

@@ -1,6 +1,5 @@
 using System;
 using System.Collections.Generic;
-using HarmonyLib;
 using UnityEngine;
 
 namespace DeepSpaceArcade
@@ -33,7 +32,7 @@ namespace DeepSpaceArcade
         private const string AssistantAssemblyName = "AppraisalAssistant";
 
         private bool _assistantSeen;
-        private float _nextAssistantCheck;
+        private bool _assistantChecked;
 
         private GameItem _inspected;
         private CustomUIWindow _window;
@@ -41,11 +40,7 @@ namespace DeepSpaceArcade
         private bool _dismissed;
         private float _nextPoll;
         private Vector2 _position = new Vector2(-18f, -330f);
-        private bool _placed;
 
-        /// <summary>
-        /// 在放大镜 UI 上挂一次。重复调用没有副作用；挂不上就什么都不做（宁可不显示）。
-        /// </summary>
         internal static void Ensure(InspectionUIManager ui)
         {
             try
@@ -63,23 +58,50 @@ namespace DeepSpaceArcade
             }
         }
 
+        internal static void DisposeExisting()
+        {
+            InspectionUIManager ui = InspectionUIManager.Instance;
+            if (ui == null || ui.gameObject == null) return;
+            ArcAppraisalPane pane = ui.gameObject.GetComponent<ArcAppraisalPane>();
+            if (pane != null)
+            {
+                pane.Close();
+                UnityEngine.Object.Destroy(pane);
+            }
+        }
+
         /// <summary>
-        /// 装上鉴定助手没：只看已加载程序集的**简名**，不碰它的类型、不做任何成员访问。
-        /// 没装就整块不显示 —— 这扇窗是给助手做的兼容读数，不是独立功能。
+        /// 检测是否已加载 Appraisal Assistant：优先查 ModLoader.Mods（零 GC），兜底扫一次程序集。
+        /// 游戏进店后模组列表已定型，未装时直接禁用自身避免每帧空转。
         /// </summary>
         private void DetectAssistant()
         {
-            System.Reflection.Assembly[] all = AppDomain.CurrentDomain.GetAssemblies();
-            for (int i = 0; i < all.Length; i++)
+            _assistantChecked = true;
+            if (ModLoader.Mods != null)
             {
-                System.Reflection.Assembly a = all[i];
-                if (a == null) continue;
-                string name = a.GetName().Name;
-                if (name != null && name.StartsWith(AssistantAssemblyName, StringComparison.OrdinalIgnoreCase))
+                for (int i = 0; i < ModLoader.Mods.Count; i++)
                 {
-                    _assistantSeen = true;
-                    ArcLog.Info("appraisal readout on: Appraisal Assistant is loaded (" + name + ")");
-                    return;
+                    LoadedMod m = ModLoader.Mods[i];
+                    if (m == null || !m.IsEnabled) continue;
+                    string id = m.Manifest == null ? null : m.Manifest.ID;
+                    string title = m.Manifest == null ? null : m.Manifest.Name;
+                    if ((!string.IsNullOrEmpty(id) && id.IndexOf("appraisal", StringComparison.OrdinalIgnoreCase) >= 0)
+                        || (!string.IsNullOrEmpty(title) && title.IndexOf("Appraisal", StringComparison.OrdinalIgnoreCase) >= 0))
+                    {
+                        _assistantSeen = true;
+                        ArcLog.Info("appraisal readout on: Appraisal Assistant detected (" + (id ?? title) + ")");
+                        return;
+                    }
+                    if (m.Assembly != null)
+                    {
+                        string fn = m.Assembly.FullName;
+                        if (fn != null && fn.StartsWith(AssistantAssemblyName, StringComparison.OrdinalIgnoreCase))
+                        {
+                            _assistantSeen = true;
+                            ArcLog.Info("appraisal readout on: Appraisal Assistant loaded (" + fn + ")");
+                            return;
+                        }
+                    }
                 }
             }
         }
@@ -89,17 +111,12 @@ namespace DeepSpaceArcade
             if (Time.unscaledTime < _nextPoll) return;
             try
             {
-                // 这只是「鉴定助手」的兼容读数：没装助手就一点都不显示。
-                // 助手可能在我们之后才被加载，所以没见过时每隔几秒再看一眼（见过就永久记住）。
-                if (!_assistantSeen && Time.unscaledTime >= _nextAssistantCheck)
-                {
-                    _nextAssistantCheck = Time.unscaledTime + AssistantPollInterval;
-                    DetectAssistant();
-                }
+                if (!_assistantChecked) DetectAssistant();
                 if (!_assistantSeen)
                 {
                     Close();
                     _inspected = null;
+                    enabled = false;   // 未装鉴定助手：停止后续每帧轮询
                     return;
                 }
 
@@ -170,8 +187,8 @@ namespace DeepSpaceArcade
             CustomUIManager manager = CustomUIManager.Instance;
             if (manager == null) { Close(); return; }
 
-            // 物品名要真的给出来（之前传 null，界面上就成了「物品：?」）。
-            string name = item == null ? null : item.name;
+            // 使用 GetDisplayName()，让标签机改写后的「（仿冒）」等显示名在浮窗同步反映
+            string name = item == null ? null : item.GetDisplayName();
 
             // 文案统一走模组自己的口径（中文），和模组其它界面一致。
             List<string> lines = ArcAppraisalReadout.PlanLines(report, name, "zh");
@@ -199,8 +216,8 @@ namespace DeepSpaceArcade
         }
 
         /// <summary>
-        /// 摆位：第一次固定在左上角，避开原生检视面板和左下角那行价值提示；
-        /// 之后用玩家自己拖到的位置（anchoredPosition 相对同一个角，所以记得住）。
+        /// 摆位：统一固定以右上角为锚点（避开右下原版检视、左上信用点贴纸、左下价值提示）；
+        /// 每次 CreateWindow 都是新实例，必须无条件重置 anchor/pivot 再赋玩家拖动的 _position。
         /// </summary>
         private void PlaceWindow(CustomUIWindow win)
         {
@@ -209,15 +226,9 @@ namespace DeepSpaceArcade
                 if (win == null) return;
                 RectTransform rect = win.Rect;
                 if (rect == null) return;
-                if (!_placed)
-                {
-                    // 右上角：原生检视面板在右下、信用点贴纸在左上、价值提示在左下，
-                    // 这块基本是空的，窗口放这儿不盖任何原生控件。
-                    rect.anchorMin = new Vector2(1f, 1f);
-                    rect.anchorMax = new Vector2(1f, 1f);
-                    rect.pivot = new Vector2(1f, 1f);
-                    _placed = true;
-                }
+                rect.anchorMin = new Vector2(1f, 1f);
+                rect.anchorMax = new Vector2(1f, 1f);
+                rect.pivot = new Vector2(1f, 1f);
                 rect.anchoredPosition = _position;
             }
             catch (Exception e)

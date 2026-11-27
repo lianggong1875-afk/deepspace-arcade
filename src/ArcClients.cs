@@ -140,7 +140,7 @@ namespace DeepSpaceArcade
             c.useClientBudget = true;
             c.SetBudget(budget);
             c.clientIntent = StoreClient.ClientIntent.BUY;
-            Seal(c, eye);
+            // 不在此处提前 Seal：各具体工厂配完标签/黑名单/对话后在末尾统一调用一次 Seal(c, eye)
         }
 
         /// <summary>卖家底盘：上门卖东西，只卖不买，整单按批发价谈。</summary>
@@ -156,7 +156,7 @@ namespace DeepSpaceArcade
             c.clientIntent = StoreClient.ClientIntent.SELL;
             // 上门典当的散客自己也知道急出手要折价
             c.SetWholesale(wholesaleDiscount);
-            Seal(c, eye);
+            // 不在此处提前 Seal：各具体工厂配完对话与上货动作后在末尾统一调用一次 Seal(c, eye)
         }
 
         /// <summary>挂原作身份；万一本机宿主缺这个入口，退回同名阵营字符串，不让整位来客建不出来。</summary>

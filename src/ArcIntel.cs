@@ -93,9 +93,11 @@ namespace DeepSpaceArcade
             store.playerCash -= ShadyServiceCost;
             client.CompleteBusiness();
             offer.Target.IsKnown = true;
+            ArcMarket.NoteEventKnown(offer.Target.identifier);
             offer.Settled = true;
 
             if (EmporiumAudioPlayer.Instance != null) EmporiumAudioPlayer.Instance.PlayRegister();
+            if (ui != null) ui.RefreshUI();
             ShowDialogue(intro);
             ArcLog.Info("intel sold: " + offer.Target.identifier + " day=" + offer.StartDay);
             return true;

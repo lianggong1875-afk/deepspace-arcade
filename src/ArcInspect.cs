@@ -587,8 +587,8 @@ namespace DeepSpaceArcade
                 }
                 else
                 {
-                    if (titleKey != null) face = ModSprite(HwHiSprite(titleKey));
-                    if (face == null && model != null) face = ModSprite(model.Hi);
+                    if (model != null) face = ModSprite(model.Hi);
+                    if (face == null && titleKey != null) face = ModSprite(HwHiSprite(titleKey));
                     if (face == null && titleKey != null) face = ModSprite(titleKey);
                 }
                 SetArt(_smallImgs[0], face);
@@ -623,16 +623,13 @@ namespace DeepSpaceArcade
                     string kind = isHw
                         ? ArcTexts.HwKindTitle(model == null ? null : model.Kind)
                         : "光盘检视";
+                    if (_title0 == null) _title0 = ui.confrontTitleTMP.text;
                     if (IsOwned(item))
                     {
-                        // 自己店里的货：这一格不是"对质"，是自检。标题换成自检并带一句提示；
-                        // 换货/关闭时 Hide() 会把原文本还回去。
-                        if (_title0 == null) _title0 = ui.confrontTitleTMP.text;
                         ui.confrontTitleTMP.text = name + " · " + SelfCheckTitle + "\n" + SelfCheckHint;
                     }
                     else
                     {
-                        _title0 = null;
                         ui.confrontTitleTMP.text = name + " · " + kind;
                     }
                 }
@@ -650,6 +647,17 @@ namespace DeepSpaceArcade
             RestoreTitle();
             if (_small != null) _small.SetActive(false);
             if (_large != null) _large.SetActive(false);
+        }
+
+        /// <summary>禁用或热重载准备阶段：彻底销毁自定义检视叠加层与浮窗组件，避免残留孤儿物体。</summary>
+        internal static void DisposeView()
+        {
+            Hide();
+            if (_small != null) { UnityEngine.Object.Destroy(_small); _small = null; }
+            if (_large != null) { UnityEngine.Object.Destroy(_large); _large = null; }
+            _smallImgs = null;
+            _largeImgs = null;
+            ArcAppraisalPane.DisposeExisting();
         }
 
         // ================================================================ 自检文案与标题

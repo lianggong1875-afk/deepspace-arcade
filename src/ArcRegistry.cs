@@ -233,6 +233,16 @@ namespace DeepSpaceArcade
             }
         }
 
+        internal static void Shutdown()
+        {
+            if (_spawned != null)
+            {
+                try { UnityEngine.Object.Destroy(_spawned.gameObject); }
+                catch (Exception e) { ArcLog.Error("registry: destroy spawned dir failed", e); }
+                _spawned = null;
+            }
+        }
+
         private static bool AddTo(ItemDirectory dir)
         {
             // 注意：这里**不能用 dir == null**！
@@ -265,10 +275,7 @@ namespace DeepSpaceArcade
             var result = new System.Collections.Generic.List<ItemDirectory>();
             try
             {
-                System.Reflection.FieldInfo f = typeof(DirectoryMaster).GetField(
-                    "singletonInstance",
-                    System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Static);
-                object dictObj = f == null ? null : f.GetValue(null);
+                object dictObj = ModReflect.GetStatic<object>(typeof(DirectoryMaster), "singletonInstance");
                 if (dictObj == null) return result;
 
                 System.Collections.IDictionary dict = dictObj as System.Collections.IDictionary;
@@ -327,6 +334,7 @@ namespace DeepSpaceArcade
     //   HarmonyException: Ambiguous match ... AmbiguousMatchException，
     //   整个 Harmony.PatchAll 失败 → 模组 Init 一个都不会跑 → 游戏里"模组没加载"。
     //   （真机 Player.log 实证：Error: AmbiguousMatchException (Harmony patching or Init)）
+    [HarmonyPriority(Priority.Normal)]
     [HarmonyPatch(typeof(DirectoryMaster), "Item", new Type[] { typeof(string), typeof(bool) })]
     internal static class ArcItemFactoryPatch
     {

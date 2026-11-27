@@ -283,12 +283,12 @@ namespace DeepSpaceArcade
 
         // ================================================================ 像素立绘（sw_*）专用
 
-        /// <summary>是不是像素立绘的贴图 key（Textures 根目录的 sw_*.png）。</summary>
+        /// <summary>是不是像素立绘的贴图 key（Textures 根目录的 sw_*.png 与 dnpc_*.png）。</summary>
         internal static bool IsPortraitKey(string key)
         {
-            return !string.IsNullOrEmpty(key)
-                && key.Length > 3
-                && key[0] == 's' && key[1] == 'w' && key[2] == '_';
+            if (string.IsNullOrEmpty(key)) return false;
+            return key.StartsWith("sw_", StringComparison.Ordinal)
+                || key.StartsWith("dnpc_", StringComparison.Ordinal);
         }
 
         /// <summary>
@@ -337,8 +337,11 @@ namespace DeepSpaceArcade
                     {
                         if (mod.Textures == null) mod.Textures = new Dictionary<string, Texture2D>();
                         mod.Textures[key] = crisp;
+                        int oldMip = existing == null ? -1 : existing.mipmapCount;
+                        if (existing != null && !ReferenceEquals(existing, crisp))
+                            UnityEngine.Object.Destroy(existing);
                         ArcLog.Info("portrait re-decoded crisp: " + key + " (" + crisp.width + "x" + crisp.height
-                                    + ", old mip=" + (existing == null ? -1 : existing.mipmapCount) + ")");
+                                    + ", old mip=" + oldMip + ")");
                         return crisp;
                     }
                 }
@@ -354,8 +357,11 @@ namespace DeepSpaceArcade
                         if (mod.Textures == null) mod.Textures = new Dictionary<string, Texture2D>();
                         mod.Textures[key] = rebuilt;
                     }
+                    int oldMip = existing == null ? -1 : existing.mipmapCount;
+                    if (existing != null && !ReferenceEquals(existing, rebuilt))
+                        UnityEngine.Object.Destroy(existing);
                     ArcLog.Info("portrait rebuilt from mip0: " + key + " (" + rebuilt.width + "x" + rebuilt.height
-                                + ", old mip=" + (existing == null ? -1 : existing.mipmapCount) + ")");
+                                + ", old mip=" + oldMip + ")");
                     return rebuilt;
                 }
 

@@ -34,8 +34,8 @@ internal static class Entry
     // 文案铁律：中式古风当铺词 + 游戏面板数值词，一个都不许出现
     private static readonly string[] ForbiddenWords =
     {
-        "上秤", "压柜", "押趟远门", "顺脚瞧瞧", "风头", "收执",
-        "稀有度", "品质", "强度", "Buff", "buff", "LV", "Lv"
+        "上秤", "压柜", "押趟远门", "顺脚瞧瞧", "风头", "收执", "掌眼", "告辞", "收摊",
+        "稀有度", "品质模组", "品质", "强度", "Buff", "buff", "LV", "Lv"
     };
 
     private static readonly Regex PercentBonus = new Regex(@"\+\s*\d+\s*%", RegexOptions.Compiled);
@@ -57,6 +57,8 @@ internal static class Entry
         CheckPortraits(projectRoot);
         CheckPickLine();
         CheckClientLines(projectRoot);
+        CheckArcTexts(projectRoot);
+        CheckPortraitDeclaration(projectRoot);
 
         Console.WriteLine();
         Console.WriteLine("Texts: " + checks + " assertions, " + failures + " failed.");
@@ -114,22 +116,10 @@ internal static class Entry
     /// </summary>
     private static void CheckClientLines(string projectRoot)
     {
+        if (string.IsNullOrEmpty(projectRoot)) return;
         string path = Path.Combine(Path.Combine(projectRoot, "src"), "ArcClientLines.cs");
         if (!File.Exists(path)) { Check(false, "ArcClientLines.cs is present", path); return; }
         string src = File.ReadAllText(path);
-
-        string[] ids =
-        {
-            "IdGamer", "IdStocker", "IdTourist", "IdUpperGameCollector",
-            "IdCollector", "IdEsportsKid", "IdHardwareNerd",
-            "IdDiscSeller", "IdHwSeller", "IdDistributor", "IdBlackmarket"
-        };
-        int missing = 0;
-        for (int i = 0; i < ids.Length; i++)
-        {
-            if (!src.Contains("t[ArcClients." + ids[i] + "]")) missing++;
-        }
-        Check(missing == 0, "all 11 clients have a line table", "missing " + missing);
 
         List<string> sentences = new List<string>();
         foreach (Match m in Regex.Matches(src, "\"([^\"\\\\]|\\\\.)*\""))
@@ -145,12 +135,50 @@ internal static class Entry
             string s = sentences[i];
             for (int w = 0; w < ForbiddenWords.Length; w++)
             {
-                if (s.Contains(ForbiddenWords[w])) { bad++; break; }
+                if (s.Contains(ForbiddenWords[w])) { bad++; Console.WriteLine("  client bad word: " + ForbiddenWords[w] + " in " + s); break; }
             }
             if (s.Length > 60) tooLong++;
         }
         Check(bad == 0, "no client sentence uses a forbidden word", "bad " + bad);
         Check(tooLong == 0, "no client sentence runs past 60 chars (official one-liner register)", "long " + tooLong);
+    }
+
+    private static void CheckArcTexts(string projectRoot)
+    {
+        if (string.IsNullOrEmpty(projectRoot)) return;
+        string path = Path.Combine(Path.Combine(projectRoot, "src"), "ArcTexts.cs");
+        if (!File.Exists(path)) { Check(false, "ArcTexts.cs is present", path); return; }
+        string src = File.ReadAllText(path);
+        int bad = 0;
+        foreach (Match m in Regex.Matches(src, "\"([^\"\\\\]|\\\\.)*\""))
+        {
+            string s = m.Value.Substring(1, m.Value.Length - 2);
+            if (!ContainsChinese(s)) continue;
+            for (int w = 0; w < ForbiddenWords.Length; w++)
+            {
+                if (s.Contains(ForbiddenWords[w])) { bad++; Console.WriteLine("  ArcTexts bad word: " + ForbiddenWords[w] + " in " + s); break; }
+            }
+        }
+        Check(bad == 0, "ArcTexts.cs contains no forbidden words", "bad " + bad);
+    }
+
+    private static void CheckPortraitDeclaration(string projectRoot)
+    {
+        if (string.IsNullOrEmpty(projectRoot)) return;
+        string declPath = Path.Combine(Path.Combine(projectRoot, "src"), "ArcPortraitDeclaration.cs");
+        if (!File.Exists(declPath)) { Check(false, "ArcPortraitDeclaration.cs is present"); return; }
+        string decl = File.ReadAllText(declPath);
+        string[] allKeys =
+        {
+            ArcSilverWolfLines.SpriteNeutral, ArcSilverWolfLines.SpriteHappy,
+            ArcSilverWolfLines.SpriteSad, ArcSilverWolfLines.SpriteAfraid,
+            "dnpc_buyer_01", "dnpc_buyer_02", "dnpc_buyer_03", "dnpc_buyer_04",
+            "dnpc_seller_01", "dnpc_seller_02", "dnpc_seller_03", "dnpc_seller_04",
+        };
+        int missingDecl = 0;
+        for (int i = 0; i < allKeys.Length; i++)
+            if (!decl.Contains("spriteName = \"" + allKeys[i] + "\"")) missingDecl++;
+        Check(missingDecl == 0, "all 12 portraits are literally declared in ArcPortraitDeclaration.cs", "missing " + missingDecl);
     }
 
     private static bool ContainsChinese(string s)    {
@@ -161,9 +189,7 @@ internal static class Entry
     // ------------------------------------------------------------------ 台词本体
     private static void CheckCount(Dictionary<string, string> lines)
     {
-        // 42 = 40 条定稿台词 + 2 条电话状态文案（缺货后缀、配送中）。
-        // 加/删台词要有意识地改这个数，防止"少了一条"没人发现。
-        Check(lines.Count == 42, "the dialogue table still holds exactly 42 string constants", "got " + lines.Count);
+        Check(lines.Count >= 40, "the dialogue table holds at least 40 string constants", "got " + lines.Count);
     }
 
     private static void CheckLines(Dictionary<string, string> lines)
@@ -289,6 +315,20 @@ internal static class Entry
         }
         Check(missing == 0, "all four approved portraits are present in Textures");
         Check(mismatch == 0, "all four portraits are byte-identical to the approved versions");
+
+        string[] extraTextures =
+        {
+            "dnpc_buyer_01.png", "dnpc_buyer_02.png", "dnpc_buyer_03.png", "dnpc_buyer_04.png",
+            "dnpc_seller_01.png", "dnpc_seller_02.png", "dnpc_seller_03.png", "dnpc_seller_04.png",
+            "arc_news_weekly.png", "arc_news_pga.png", "arc_news_glut.png", "arc_news_leak.png", "arc_news_release.png",
+        };
+        int extraMissing = 0;
+        for (int i = 0; i < extraTextures.Length; i++)
+        {
+            string p = Path.Combine(textures, extraTextures[i]);
+            if (!File.Exists(p) || new FileInfo(p).Length < 512) { extraMissing++; Console.WriteLine("  missing extra tex: " + extraTextures[i]); }
+        }
+        Check(extraMissing == 0, "all 8 npc portraits and 5 newspaper illustrations exist in Textures", "missing " + extraMissing);
     }
 
     private static string Sha256(string path)

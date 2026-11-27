@@ -4,7 +4,8 @@ using HarmonyLib;
 namespace DeepSpaceArcade
 {
     // ==================================================================== patches
-    [HarmonyPatch(typeof(InspectionUIManager), "OnInspectItem")]
+    [HarmonyPriority(Priority.Normal)]
+    [HarmonyPatch(typeof(InspectionUIManager), "OnInspectItem", new Type[] { typeof(GameItem) })]
     internal static class ArcInspectPatch_OnInspectItem
     {
         private static void Postfix(InspectionUIManager __instance, GameItem gameItem)
@@ -16,7 +17,8 @@ namespace DeepSpaceArcade
         }
     }
 
-    [HarmonyPatch(typeof(InspectionUIManager), "CloseUI")]
+    [HarmonyPriority(Priority.Normal)]
+    [HarmonyPatch(typeof(InspectionUIManager), "CloseUI", new Type[0])]
     internal static class ArcInspectPatch_CloseUI
     {
         private static void Postfix()
@@ -25,7 +27,8 @@ namespace DeepSpaceArcade
         }
     }
 
-    [HarmonyPatch(typeof(InspectionUIManager), "ResetUI")]
+    [HarmonyPriority(Priority.Normal)]
+    [HarmonyPatch(typeof(InspectionUIManager), "ResetUI", new Type[0])]
     internal static class ArcInspectPatch_ResetUI
     {
         private static void Prefix()
@@ -35,22 +38,8 @@ namespace DeepSpaceArcade
         }
     }
 
-    /// <summary>
-    /// 对质按钮的入口。**只**在 Prefix 里分流，从不改原生交互本身。
-    ///
-    /// 原生 `InspectionUIManager.OnConfront`（共享 reference/Assembly-CSharp 第 323–328 行）在
-    /// **方法体内**第一句就拒绝「一处都没勾」：
-    ///   <c>if (IsConfrontLocked() || PlayerStore.Instance.currentClientInstance == null
-    ///        || currentInspectingItem == null || !IsAtLeastOneIssueSelected()) return;</c>
-    /// 但 Harmony 的 Prefix 在这句之前执行，所以零勾选时的点击（如果按钮本身可点）会先到我们这里。
-    ///
-    /// 由此推出两条边界，本批**刻意不改**原生交互：
-    ///   1. 自检允许「一处都没勾」提交（真无缺陷时这是玩家的明确结论），前提是 Prefix 真的收到了这次点击；
-    ///   2. 零勾选时确认按钮究竟可不可点，取决于实装 prefab 上 Button.interactable / Toggle 绑定，
-    ///      **离线无法断言，仍须真机 Unity 确认**。这里不猜、不为了绕开它去改原版按钮或
-    ///      IsAtLeastOneIssueSelected，也不拿一个等价的隐蔽调用替掉任何检测。
-    /// </summary>
-    [HarmonyPatch(typeof(InspectionUIManager), "OnConfront")]
+    [HarmonyPriority(Priority.Normal)]
+    [HarmonyPatch(typeof(InspectionUIManager), "OnConfront", new Type[0])]
     internal static class ArcInspectPatch_OnConfront
     {
         private static bool Prefix()
@@ -144,12 +133,18 @@ namespace DeepSpaceArcade
                 ArcInspect.ConfrontResult r = ArcInspect.SubmitConfront(item, picked);
 
                 Dialogue d = ArcInspect.BuildConfrontDialogue(item, r.Match);
-                if (d != null)
+                try
                 {
-                    try { DialogUIManager.Instance.StartDialogue(d); }
-                    catch (Exception de) { ArcLog.Warn("StartDialogue failed: " + de.Message); ui.CloseUI(); }
+                    if (d != null && DialogUIManager.Instance != null)
+                        DialogUIManager.Instance.StartDialogue(d);
                 }
-                else ui.CloseUI();
+                catch (Exception de) { ArcLog.Warn("StartDialogue failed: " + de.Message); }
+                finally
+                {
+                    // 对齐原版 InspectionUIManager.OnConfront：提交对质后必须立即关闭检视窗，
+                    // 防止界面遮挡及失败分支下连点反复扣声望。
+                    ui.CloseUI();
+                }
                 return false;
             }
             catch (Exception e)

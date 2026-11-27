@@ -44,7 +44,16 @@ namespace DeepSpaceArcade
             "dnpc_seller_01", "dnpc_seller_02", "dnpc_seller_03", "dnpc_seller_04"
         };
 
-        /// <summary>把八张全注册一遍（幂等；SpriteDict 重建后再调一次即可）。</summary>
+        /// <summary>是不是本模组 8 张散客立绘之一。</summary>
+        internal static bool IsNpcKey(string key)
+        {
+            if (string.IsNullOrEmpty(key)) return false;
+            for (int i = 0; i < BuyerKeys.Length; i++) if (BuyerKeys[i] == key) return true;
+            for (int i = 0; i < SellerKeys.Length; i++) if (SellerKeys[i] == key) return true;
+            return false;
+        }
+
+        /// <summary>把八张全注册一遍（统一复用 ArcPortrait 的缓存/无 Mipmap/自愈链路）。</summary>
         internal static void Register()
         {
             int ok = 0;
@@ -56,68 +65,7 @@ namespace DeepSpaceArcade
         /// <summary>把 Textures/&lt;key&gt;.png 变成 SpriteDict[&lt;key&gt;]。返回是否可用。</summary>
         internal static bool RegisterSprite(string key)
         {
-            if (string.IsNullOrEmpty(key)) return false;
-            if (Has(key)) return true;
-            try
-            {
-                LoadedMod mod = ArcAssets.Own();
-                if (mod == null)
-                {
-                    ArcLog.Warn("npc portrait: own LoadedMod not found, skip " + key);
-                    return false;
-                }
-                // 8 张散客立绘本身是硬边像素画：冷启动 ModLoader 读 Textures/*.png 会烤进 10~11 级 Mipmap，
-                // 再配 Bilinear 缩放到柜台尺寸时会被 GPU 采样低级 mip 糊成毛玻璃。
-                // 统一走银狼同款的「无 Mipmap + Point + Clamp」重建（公开版纯内存取 mip 0，零权限）。
-                Texture2D tex = ArcAssets.EnsureCrispPortraitTexture(key);
-                if (tex == null)
-                {
-                    ArcLog.Warn("npc portrait: texture '" + key + "' not loaded (expect Textures/" + key + ".png)");
-                    return false;
-                }
-
-                if (tex.filterMode != FilterMode.Point || tex.wrapMode != TextureWrapMode.Clamp)
-                {
-                    tex.filterMode = FilterMode.Point;
-                    tex.wrapMode = TextureWrapMode.Clamp;
-                    tex.Apply(false, false);
-                }
-
-                float ppu = tex.height / TargetCharacterHeight;
-                Vector2 pivot = new Vector2(PivotWidthRatio, PivotHeightRatio);
-
-                Sprite sprite = Sprite.Create(
-                    tex,
-                    new Rect(0f, 0f, tex.width, tex.height),
-                    pivot,
-                    ppu);
-
-                if (sprite == null)
-                {
-                    ArcLog.Warn("npc portrait: Sprite.Create returned null for " + key);
-                    return false;
-                }
-                sprite.name = key;
-
-                if (SpriteDict.Instance == null || SpriteDict.Instance.spriteDictionary == null)
-                {
-                    ArcLog.Warn("npc portrait: SpriteDict not ready, skip " + key);
-                    return false;
-                }
-                SpriteDict.Instance.spriteDictionary[key] = sprite;
-
-                ArcLog.Info("npc portrait registered: " + key + " (" + tex.width + "x" + tex.height
-                            + ", mip=" + tex.mipmapCount + ", filter=" + tex.filterMode
-                            + ", ppu=" + ppu.ToString("0.#") + ", pivot=(" + pivot.x.ToString("0.###") + ","
-                            + pivot.y.ToString("0.###") + "), world=(" + sprite.bounds.size.x.ToString("0.###")
-                            + "x" + sprite.bounds.size.y.ToString("0.###") + "))");
-                return true;
-            }
-            catch (Exception e)
-            {
-                ArcLog.Warn("npc portrait registration failed (" + key + "): " + e.Message);
-                return false;
-            }
+            return ArcPortrait.RegisterSprite(key, key);
         }
 
         /// <summary>某个 key 是否已经在 SpriteDict 里可用。</summary>

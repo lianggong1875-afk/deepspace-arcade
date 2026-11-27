@@ -1,5 +1,7 @@
 using System;
 using System.Collections.Generic;
+using System.Reflection;
+using ES3Types;
 using HarmonyLib;
 
 namespace DeepSpaceArcade
@@ -47,8 +49,12 @@ namespace DeepSpaceArcade
             internal int PgaDay = -1;
             internal int PgaWinnerIndex = -1;
             internal bool PgaRolled;
+            internal bool PgaKnown;
             internal int NewsLeakDay = -1;
             internal int NewsReleaseDay = -1;
+            internal int GlutStartDay = -1;
+            internal bool GlutKnown;
+            internal int GlutCooldownUntil = -1;
         }
 
         private static bool _hooked;
@@ -58,6 +64,15 @@ namespace DeepSpaceArcade
             if (_hooked) return;
             ModHook.OnGameLoadedNormal += OnGameLoaded;
             _hooked = true;
+        }
+
+        internal static void Unregister()
+        {
+            if (_hooked)
+            {
+                ModHook.OnGameLoadedNormal -= OnGameLoaded;
+                _hooked = false;
+            }
         }
 
         private static void OnGameLoaded()
@@ -117,8 +132,12 @@ namespace DeepSpaceArcade
                 else if (k == "pd" && int.TryParse(v, out n)) s.PgaDay = n;
                 else if (k == "pw" && int.TryParse(v, out n)) s.PgaWinnerIndex = n;
                 else if (k == "pr") s.PgaRolled = v == "1";
+                else if (k == "pk") s.PgaKnown = v == "1";
                 else if (k == "nl" && int.TryParse(v, out n)) s.NewsLeakDay = n;
                 else if (k == "nr" && int.TryParse(v, out n)) s.NewsReleaseDay = n;
+                else if (k == "gs" && int.TryParse(v, out n)) s.GlutStartDay = n;
+                else if (k == "gk") s.GlutKnown = v == "1";
+                else if (k == "gc" && int.TryParse(v, out n)) s.GlutCooldownUntil = n;
             }
             return s;
         }
@@ -127,15 +146,28 @@ namespace DeepSpaceArcade
         {
             PlayerStore store = StoreOrNull();
             if (store == null || store.itemDisplayNameCache == null || s == null) return;
-            store.itemDisplayNameCache[StateKey] = "v=2"
+            store.itemDisplayNameCache[StateKey] = "v=3"
                 + ";ww=" + s.WeeklyWeek
                 + ";wt=" + (s.WeeklyTitle ?? "")
                 + ";ws=" + s.WeeklyStartDay
                 + ";pd=" + s.PgaDay
                 + ";pw=" + s.PgaWinnerIndex
                 + ";pr=" + (s.PgaRolled ? "1" : "0")
+                + ";pk=" + (s.PgaKnown ? "1" : "0")
                 + ";nl=" + s.NewsLeakDay
-                + ";nr=" + s.NewsReleaseDay;
+                + ";nr=" + s.NewsReleaseDay
+                + ";gs=" + s.GlutStartDay
+                + ";gk=" + (s.GlutKnown ? "1" : "0")
+                + ";gc=" + s.GlutCooldownUntil;
+        }
+
+        internal static void NoteEventKnown(string eventId)
+        {
+            if (eventId != IdPga && eventId != IdGlut) return;
+            Schedule s = Load();
+            if (eventId == IdPga) s.PgaKnown = true;
+            else if (eventId == IdGlut) s.GlutKnown = true;
+            Save(s);
         }
 
         // ================================================================ 日程推进
@@ -162,6 +194,7 @@ namespace DeepSpaceArcade
             StoreEvent ev = NewBaseEvent(IdPga, ArcMarketTexts.PgaNewsNameSafe, ArcMarketTexts.PgaNewsBodySafe);
             ev.duration = PgaDuration;
             ev.startDay = s.PgaDay;
+            ev.IsKnown = s.PgaKnown;
             mgr.QueueFuturEvent(ev, s.PgaDay - day, false);
         }
 
@@ -202,7 +235,8 @@ namespace DeepSpaceArcade
             if (s.PgaDay > 0)
             {
                 int pgaEnd = s.PgaDay + PgaDuration - 1;
-                if (day >= s.PgaDay && day <= pgaEnd && !mgr.IsEventActive(IdPga))
+                // 若当日 PGA 已在未来队列中，交给原版 HandleFuturEvent 常规激活（避免 OnDayStart 双激活）
+                if (day >= s.PgaDay && day <= pgaEnd && !mgr.IsEventActive(IdPga) && !HasFuture(mgr, IdPga))
                 {
                     StoreEvent ev = NewBaseEvent(IdPga, ArcMarketTexts.PgaNewsNameSafe, ArcMarketTexts.PgaNewsBodySafe);
                     ev.duration = pgaEnd - day + 1;
@@ -214,15 +248,58 @@ namespace DeepSpaceArcade
                     StoreEvent ev = NewBaseEvent(IdPga, ArcMarketTexts.PgaNewsNameSafe, ArcMarketTexts.PgaNewsBodySafe);
                     ev.duration = PgaDuration;
                     ev.startDay = s.PgaDay;
+                    ev.IsKnown = s.PgaKnown;
                     mgr.QueueFuturEvent(ev, s.PgaDay - day, false);
                 }
             }
 
-            // 3. 固定档期新闻（第 9 天泄露 / 第 14 天正式发售）
+            // 3. 固定档期新闻（第 9 天泄露 / 第 14 天正式发售；兼容 ES3 写盘剥离后的读档回放）
             if (TryTriggerNews(mgr, IdNewsLeak, ArcSupply.ThatGameLeakDay, ref s.NewsLeakDay, day)) dirty = true;
             if (TryTriggerNews(mgr, IdNewsRelease, ArcSupply.ThatGameReleaseDay, ref s.NewsReleaseDay, day)) dirty = true;
 
+            // 4. 盗版盘泛滥低迷（读档回放，配合 ES3 写盘剥离保证卸载零残留）
+            if (RestoreGlutFromSchedule(mgr, s, day, queuePga)) dirty = true;
+
             if (dirty) Save(s);
+        }
+
+        private static bool RestoreGlutFromSchedule(StoreEventManager mgr, Schedule s, int day, bool queueFuture)
+        {
+            if (s.GlutStartDay <= 0) return false;
+            int glutEnd = s.GlutStartDay + GlutDuration - 1;
+            if (day > glutEnd)
+            {
+                if (day > s.GlutCooldownUntil)
+                {
+                    s.GlutStartDay = -1;
+                    s.GlutKnown = false;
+                    s.GlutCooldownUntil = -1;
+                    return true;
+                }
+                return false;
+            }
+            if (day >= s.GlutStartDay)
+            {
+                if (!mgr.IsEventActive(IdGlut) && !HasFuture(mgr, IdGlut))
+                {
+                    StoreEvent ev = NewBaseEvent(IdGlut, ArcMarketTexts.GlutNewsName, ArcMarketTexts.GlutNewsBody);
+                    ev.duration = glutEnd - day + 1;
+                    ev.cooldown = GlutCooldown;
+                    ev.negociationDatas.Add(new NegociationData(SelectorAll, GlutPenalty, ev.newsName, ev.newsName));
+                    mgr.ActivateEvent(ev, false, true);
+                }
+            }
+            else if (queueFuture && !HasFuture(mgr, IdGlut) && !mgr.IsEventActive(IdGlut))
+            {
+                StoreEvent ev = NewBaseEvent(IdGlut, ArcMarketTexts.GlutNewsName, ArcMarketTexts.GlutNewsBody);
+                ev.duration = GlutDuration;
+                ev.cooldown = GlutCooldown;
+                ev.negociationDatas.Add(new NegociationData(SelectorAll, GlutPenalty, ev.newsName, ev.newsName));
+                ev.startDay = s.GlutStartDay;
+                ev.IsKnown = s.GlutKnown;
+                mgr.QueueFuturEvent(ev, s.GlutStartDay - day, false);
+            }
+            return false;
         }
 
         private static void EnsureWeeklyEvent(StoreEventManager mgr, Schedule s, int day)
@@ -245,12 +322,16 @@ namespace DeepSpaceArcade
 
         private static bool TryTriggerNews(StoreEventManager mgr, string id, int startDay, ref int stateDay, int today)
         {
-            if (stateDay != -1) return false;
             int endDay = startDay + NewsDuration - 1;
-            if (today > endDay) { stateDay = -2; return true; }
+            if (today > endDay)
+            {
+                if (stateDay == -1) { stateDay = -2; return true; }
+                return false;
+            }
             if (today < startDay) return false;
 
-            stateDay = today;
+            bool changed = false;
+            if (stateDay == -1) { stateDay = today; changed = true; }
             if (!mgr.IsEventActive(id))
             {
                 string name = id == IdNewsLeak ? ArcMarketTexts.LeakNewsName : ArcMarketTexts.ReleaseNewsName;
@@ -259,7 +340,7 @@ namespace DeepSpaceArcade
                 ev.duration = endDay - today + 1;
                 mgr.ActivateEvent(ev, false, true);
             }
-            return true;
+            return changed;
         }
 
         private static int PickPgaWinnerIndex(int pgaDay)
@@ -302,14 +383,21 @@ namespace DeepSpaceArcade
         {
             if (mgr == null || mgr.GetEventCounter() >= 3) return;
             if (mgr.IsEventActive(IdGlut) || HasFuture(mgr, IdGlut) || mgr.IsEventOnCooldown(IdGlut)) return;
+            int today = Today();
+            Schedule s = Load();
+            if (s.GlutCooldownUntil >= today) return;
             if (!RNG.Roll(10)) return;
 
             StoreEvent ev = NewBaseEvent(IdGlut, ArcMarketTexts.GlutNewsName, ArcMarketTexts.GlutNewsBody);
             ev.duration = GlutDuration;
             ev.cooldown = GlutCooldown;
             ev.negociationDatas.Add(new NegociationData(SelectorAll, GlutPenalty, ev.newsName, ev.newsName));
-            ev.startDay = Today() + GlutDelayDays;
+            ev.startDay = today + GlutDelayDays;
             mgr.QueueFuturEvent(ev, GlutDelayDays, false);
+            s.GlutStartDay = ev.startDay;
+            s.GlutKnown = false;
+            s.GlutCooldownUntil = ev.startDay + GlutDuration - 1 + GlutCooldown;
+            Save(s);
             ArcLog.Info("disc glut queued for day " + ev.startDay);
         }
 
@@ -342,21 +430,30 @@ namespace DeepSpaceArcade
         internal static List<StoreEvent> OrderActiveForPaper(List<StoreEvent> active)
         {
             if (active == null || active.Count <= 1) return active;
-            List<StoreEvent> vanilla = new List<StoreEvent>();
-            List<StoreEvent> ours = new List<StoreEvent>();
-            List<StoreEvent> hidden = new List<StoreEvent>();
+            // 零分配早退：高频率估值调用 GetActiveEvents() 时，若本来就已按 vanilla(0)→ours(1)→hidden(2) 排好，直接返回原引用
+            int maxBucket = 0;
+            bool needSort = false;
             for (int i = 0; i < active.Count; i++)
             {
                 StoreEvent e = active[i];
                 if (e == null) continue;
-                if (e.isHiddenFromNewsPaper) hidden.Add(e);
-                else if (IsArcEventId(e.identifier)) ours.Add(e);
-                else vanilla.Add(e);
+                int b = e.isHiddenFromNewsPaper ? 2 : (IsArcEventId(e.identifier) ? 1 : 0);
+                if (b < maxBucket) { needSort = true; break; }
+                maxBucket = b;
             }
+            if (!needSort) return active;
+
             List<StoreEvent> ordered = new List<StoreEvent>(active.Count);
-            ordered.AddRange(vanilla);
-            ordered.AddRange(ours);
-            ordered.AddRange(hidden);
+            for (int bucket = 0; bucket <= 2; bucket++)
+            {
+                for (int i = 0; i < active.Count; i++)
+                {
+                    StoreEvent e = active[i];
+                    if (e == null) continue;
+                    int b = e.isHiddenFromNewsPaper ? 2 : (IsArcEventId(e.identifier) ? 1 : 0);
+                    if (b == bucket) ordered.Add(e);
+                }
+            }
             return ordered;
         }
 
@@ -436,6 +533,14 @@ namespace DeepSpaceArcade
             ArcScan.Each(item =>
             {
                 if (item == null) return;
+                // 为老存档盒装光盘补打真实行情选择器标签，无需再 Patch GameItem.IsTag 红线
+                ArcDiscs.Title discTitle = ArcDiscs.TitleOf(item);
+                if (discTitle != null)
+                {
+                    if (!item.IsTag(SelectorAll)) item.EnableTag(SelectorAll);
+                    string titleSel = SelectorFor(discTitle.Key);
+                    if (!item.IsTag(titleSel)) item.EnableTag(titleSel);
+                }
                 if (item.IsAlreadyContainFeatureWithId(LegacyFeatureId))
                     item.RemoveItemFeatureByID(LegacyFeatureId);
                 if (item.itemFeatures == null) return;
@@ -479,9 +584,71 @@ namespace DeepSpaceArcade
             ArcDiscs.Title t = CurrentTitle();
             return t == null ? "" : ArcMarketTexts.WeeklyNewsName(t.Name);
         }
+        // ================================================================ ES3 无污染写盘剥离（卸载零蓝字）
+        private static readonly FieldInfo EventMgrActiveField =
+            typeof(StoreEventManager).GetField("activeEvents", BindingFlags.Instance | BindingFlags.NonPublic);
+        private static readonly MethodInfo ObjectMemberwiseClone =
+            typeof(object).GetMethod("MemberwiseClone", BindingFlags.Instance | BindingFlags.NonPublic);
+
+        internal static object FilterStoreEventManagerForEs3(object obj)
+        {
+            StoreEventManager mgr = obj as StoreEventManager;
+            if (mgr == null || EventMgrActiveField == null || ObjectMemberwiseClone == null) return obj;
+
+            StoreEventManager clean = (StoreEventManager)ObjectMemberwiseClone.Invoke(mgr, null);
+
+            List<StoreEvent> active = EventMgrActiveField.GetValue(mgr) as List<StoreEvent>;
+            List<StoreEvent> cleanActive = new List<StoreEvent>();
+            if (active != null)
+            {
+                for (int i = 0; i < active.Count; i++)
+                    if (active[i] == null || !IsArcEventId(active[i].identifier)) cleanActive.Add(active[i]);
+            }
+            EventMgrActiveField.SetValue(clean, cleanActive);
+
+            List<StoreEvent> cleanFuture = new List<StoreEvent>();
+            List<int> cleanDays = new List<int>();
+            if (mgr.futurEvents != null && mgr.futurEventsDay != null)
+            {
+                int n = Math.Min(mgr.futurEvents.Count, mgr.futurEventsDay.Count);
+                for (int i = 0; i < n; i++)
+                {
+                    StoreEvent ev = mgr.futurEvents[i];
+                    if (ev == null || !IsArcEventId(ev.identifier))
+                    {
+                        cleanFuture.Add(ev);
+                        cleanDays.Add(mgr.futurEventsDay[i]);
+                    }
+                }
+            }
+            clean.futurEvents = cleanFuture;
+            clean.futurEventsDay = cleanDays;
+
+            Dictionary<string, int> cleanCooldowns = new Dictionary<string, int>(StringComparer.Ordinal);
+            if (mgr.eventTracker != null)
+            {
+                foreach (KeyValuePair<string, int> kv in mgr.eventTracker)
+                    if (!IsArcEventId(kv.Key)) cleanCooldowns[kv.Key] = kv.Value;
+            }
+            clean.eventTracker = cleanCooldowns;
+            return clean;
+        }
     }
 
-    // ================================================================ Harmony 补丁（0 Transpiler）
+    // ================================================================ Harmony 补丁（0 Transpiler，已撤离 GameItem.IsTag 红线）
+    [HarmonyPriority(Priority.Normal)]
+    [HarmonyPatch(typeof(ES3Type), "WriteProperties", new Type[] { typeof(object), typeof(ES3Writer) })]
+    internal static class ArcMarketEs3ProjectionPatch
+    {
+        private static void Prefix(ref object __0)
+        {
+            if (!(__0 is StoreEventManager)) return;
+            try { __0 = ArcMarket.FilterStoreEventManagerForEs3(__0); }
+            catch (Exception e) { ArcLog.Error("market ES3 projection failed", e); }
+        }
+    }
+
+    [HarmonyPriority(Priority.Normal)]
     [HarmonyPatch(typeof(StoreEventManager), "OnDayStart", new Type[0])]
     internal static class ArcMarketDayStartPatch
     {
@@ -498,6 +665,7 @@ namespace DeepSpaceArcade
         }
     }
 
+    [HarmonyPriority(Priority.Normal)]
     [HarmonyPatch(typeof(StoreEventManager), "ActivateEvent", new Type[] { typeof(StoreEvent), typeof(bool), typeof(bool) })]
     internal static class ArcMarketActivatePatch
     {
@@ -508,6 +676,7 @@ namespace DeepSpaceArcade
         }
     }
 
+    [HarmonyPriority(Priority.Normal)]
     [HarmonyPatch(typeof(StoreEventManager), "HandleNewEventNormale", new Type[0])]
     internal static class ArcMarketNormalDrawPatch
     {
@@ -518,6 +687,7 @@ namespace DeepSpaceArcade
         }
     }
 
+    [HarmonyPriority(Priority.Normal)]
     [HarmonyPatch(typeof(StoreEventManager), "GetActiveEvents", new Type[0])]
     internal static class ArcMarketPaperOrderPatch
     {
@@ -528,6 +698,7 @@ namespace DeepSpaceArcade
         }
     }
 
+    [HarmonyPriority(Priority.Normal)]
     [HarmonyPatch(typeof(StoreEventManager), "GetEventCounter", new Type[0])]
     internal static class ArcMarketEventCounterPatch
     {
@@ -538,17 +709,7 @@ namespace DeepSpaceArcade
         }
     }
 
-    [HarmonyPatch(typeof(GameItem), "IsTag", new Type[] { typeof(string) })]
-    internal static class ArcMarketItemTagPatch
-    {
-        private static void Postfix(GameItem __instance, string tagName, ref bool __result)
-        {
-            if (__result || string.IsNullOrEmpty(tagName)) return;
-            if (!ArcMarket.IsArcSelector(tagName)) return;
-            __result = ArcMarket.MatchSelector(tagName, __instance);
-        }
-    }
-
+    [HarmonyPriority(Priority.Normal)]
     [HarmonyPatch(typeof(NegociationData), "IsNegociationDataAffectItem", new Type[] { typeof(GameItem) })]
     internal static class ArcMarketNegociationMatchPatch
     {
@@ -560,6 +721,7 @@ namespace DeepSpaceArcade
         }
     }
 
+    [HarmonyPriority(Priority.Normal)]
     [HarmonyPatch(typeof(ItemFeature), "CreateAndAddFeatureFromEvent", new Type[] { typeof(GameItem), typeof(StoreEvent) })]
     internal static class ArcMarketEventFeaturePatch
     {
@@ -571,6 +733,7 @@ namespace DeepSpaceArcade
         }
     }
 
+    [HarmonyPriority(Priority.Normal)]
     [HarmonyPatch(typeof(StoreEvent), "GetEventPriceEffect", new Type[0])]
     internal static class ArcMarketPriceEffectPatch
     {
@@ -583,6 +746,7 @@ namespace DeepSpaceArcade
     }
 
     // ---- 黑市付费情报接线
+    [HarmonyPriority(Priority.Normal)]
     [HarmonyPatch(typeof(StoreClientListInformation), "HasAvailableInformation", new Type[0])]
     internal static class ArcIntelAvailablePatch
     {
@@ -594,6 +758,7 @@ namespace DeepSpaceArcade
         }
     }
 
+    [HarmonyPriority(Priority.Normal)]
     [HarmonyPatch(typeof(StoreClientListInformation), "CreateShadyCustomer", new Type[0])]
     internal static class ArcIntelDressPatch
     {
@@ -604,6 +769,7 @@ namespace DeepSpaceArcade
         }
     }
 
+    [HarmonyPriority(Priority.Normal)]
     [HarmonyPatch(typeof(NegociationUIManager), "OnOfferAcceptClick", new Type[0])]
     internal static class ArcIntelAcceptPatch
     {

@@ -42,6 +42,13 @@ namespace DeepSpaceArcade
         private static GameItem _openItem;
         private static LabelerUIManager _openUi;
 
+        internal static void ResetSessionState()
+        {
+            Stored.Clear();
+            _openItem = null;
+            _openUi = null;
+        }
+
         internal static string SafeId(GameItem item) => item == null ? null : item.identifier;
         internal static List<ItemFeature> FeaturesOf(GameItem item) => item == null ? null : item.itemFeatures;
 
@@ -333,7 +340,8 @@ namespace DeepSpaceArcade
         }
     }
 
-    [HarmonyPatch(typeof(LabelerHelper), "GetEditableLabelCount")]
+    [HarmonyPriority(Priority.Normal)]
+    [HarmonyPatch(typeof(LabelerHelper), "GetEditableLabelCount", new Type[] { typeof(GameItem) })]
     internal static class ArcLabelerCountPatch
     {
         private static void Postfix(GameItem item, ref int __result)
@@ -343,7 +351,8 @@ namespace DeepSpaceArcade
         }
     }
 
-    [HarmonyPatch(typeof(LabelerUIManager), "OpenUI")]
+    [HarmonyPriority(Priority.Normal)]
+    [HarmonyPatch(typeof(LabelerUIManager), "OpenUI", new Type[] { typeof(GameItem) })]
     internal static class ArcLabelerOpenPatch
     {
         private static void Prefix(LabelerUIManager __instance, GameItem gameItem)
@@ -359,7 +368,8 @@ namespace DeepSpaceArcade
         }
     }
 
-    [HarmonyPatch(typeof(LabelerUIManager), "CloseUI")]
+    [HarmonyPriority(Priority.Normal)]
+    [HarmonyPatch(typeof(LabelerUIManager), "CloseUI", new Type[0])]
     internal static class ArcLabelerClosePatch
     {
         private static void Prefix(LabelerUIManager __instance, GameItem ___curItem)
@@ -371,7 +381,8 @@ namespace DeepSpaceArcade
         private static void Postfix() { ArcLabeler.ClearOpenItem(); }
     }
 
-    [HarmonyPatch(typeof(LabelerUIManager), "CanRepeat")]
+    [HarmonyPriority(Priority.Normal)]
+    [HarmonyPatch(typeof(LabelerUIManager), "CanRepeat", new Type[0])]
     internal static class ArcLabelerCanRepeatPatch
     {
         private static void Postfix(LabelerUIManager __instance, GameItem ___curItem, ref bool __result)
@@ -386,7 +397,8 @@ namespace DeepSpaceArcade
         }
     }
 
-    [HarmonyPatch(typeof(LabelerUIManager), "Repeat")]
+    [HarmonyPriority(Priority.Normal)]
+    [HarmonyPatch(typeof(LabelerUIManager), "Repeat", new Type[0])]
     internal static class ArcLabelerRepeatPatch
     {
         private static void Prefix(LabelerUIManager __instance, GameItem ___curItem)
@@ -400,17 +412,8 @@ namespace DeepSpaceArcade
         }
     }
 
-    /// <summary>
-    /// 「盒装正版」→「仿冒」的显示名改写（只对我们自己造的盘面生效，判定逻辑见 ArcLabeler.DisplayName：
-    /// 名称必须以我们的后缀结尾 + 必须是 DiscLicense + 当前条件必须是仿冒，其余一律原样返回）。
-    ///
-    /// 这是**全局显示层**（`GameItem.GetDisplayName`），工坊的模组冲突检测器把它列为红色热点：
-    /// 与"物品改名/显示增强"类模组同装时可能互相覆盖。因为只影响显示、不影响真伪判定
-    /// （判定只认 ItemFeature.realCondition），所以可以接受；用 Priority.Low 让我们的改写**最后**执行，
-    /// 保证我们自己的盘面标记一定能显示出来。
-    /// </summary>
     [HarmonyPriority(Priority.Low)]
-    [HarmonyPatch(typeof(GameItem), "GetDisplayName")]
+    [HarmonyPatch(typeof(GameItem), "GetDisplayName", new Type[] { typeof(bool) })]
     internal static class ArcLabelerNamePatch
     {
         private static void Postfix(GameItem __instance, ref string __result)

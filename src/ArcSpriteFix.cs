@@ -20,10 +20,12 @@ namespace DeepSpaceArcade
     /// 采样生成占格形状），只在 modId 是我们的、且查得到 sprite 时短路原方法；
     /// 其他模组 / 查不到 sprite 的情况一律放行原逻辑，行为与原来一致。
     /// </summary>
-    [HarmonyPatch(typeof(GameItem), "SetSpriteAndShapeFromMod")]
+    [HarmonyPriority(Priority.Normal)]
+    [HarmonyPatch(typeof(GameItem), "SetSpriteAndShapeFromMod", new Type[] { typeof(string), typeof(string) })]
     internal static class ArcSpriteShapePatch
     {
         private static PropertyInfo _spriteChanged;
+        private static bool _loggedUnreadableTexture;
 
         private static bool Prefix(GameItem __instance, string modId, string spriteKey, ref GameItem __result)
         {
@@ -39,7 +41,13 @@ namespace DeepSpaceArcade
                 Sprite sp = null;
                 if (mine.Sprites == null || !mine.Sprites.TryGetValue(spriteKey, out sp) || sp == null)
                     sp = ArcAssets.EnsureItemSprite(spriteKey);     // 磁盘兜底（热重载后新图）
-                if (sp == null) return true;                       // 真没有：交给原版走它的 not-found 分支
+                if (sp == null)
+                {
+                    // 不放行回原版（热重载后原版 m.Manifest.ID.Equals 可能 NRE），直接记录并保持安全返回
+                    ArcLog.Warn("sprite-shape: missing sprite '" + spriteKey + "', skip vanilla fallback");
+                    __result = __instance;
+                    return false;
+                }
 
                 Apply(__instance, modId, spriteKey, sp);
                 __result = __instance;
@@ -161,7 +169,15 @@ namespace DeepSpaceArcade
             if (readBlock == null) return SampleMinPixels;
             Color[] block;
             try { block = readBlock(bx, by, span); }
-            catch { return SampleMinPixels; }              // 不可读贴图：按实心处理
+            catch (Exception e)
+            {
+                if (!_loggedUnreadableTexture)
+                {
+                    _loggedUnreadableTexture = true;
+                    ArcLog.Warn("sprite-shape: texture unreadable, fallback to solid cell (" + e.Message + ")");
+                }
+                return SampleMinPixels;
+            }
             if (block == null) return SampleMinPixels;
 
             int hits = 0;

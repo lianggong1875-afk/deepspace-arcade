@@ -135,9 +135,19 @@ namespace DeepSpaceArcade
             catch (Exception e) { ArcLog.Error("GameDiscs.OnDirectoryInit failed", e); }
         }
 
+        internal static void Unregister()
+        {
+            if (_hooked)
+            {
+                ModHook.OnModItemDirectoryInit -= OnDirectoryInit;
+                _hooked = false;
+            }
+            _liveDir = null;
+        }
+
         internal static void RegisterIntoLive()
         {
-            ModItemDirectory dir = _liveDir ?? UnityEngine.Object.FindObjectOfType<ModItemDirectory>();
+            ModItemDirectory dir = _liveDir != null ? _liveDir : UnityEngine.Object.FindObjectOfType<ModItemDirectory>();
             if (dir == null)
             {
                 ArcLog.Info("ArcDiscs: ModItemDirectory 尚未就绪，等游戏载入后再注册");
@@ -228,6 +238,9 @@ namespace DeepSpaceArcade
             // 物品类型仍是原版 LUXURY_ITEM，所以 tooltip 不会去查 type_arc_game_goods 而刷蓝字。
             // 玩家可见的「[游戏]」由 ArcShowcase 挂在 CommonTooltipHelper.CreateItemTypeTooltip 上的窄补丁追加。
             item.EnableTag(ArcShowcase.TagGameGoods);
+            // 市场行情选择器真 Tag：让原版 IsTag 原生命中，彻底告别 GameItem.IsTag 红线补丁
+            item.EnableTag(ArcMarket.SelectorAll);
+            item.EnableTag(ArcMarket.SelectorFor(t.Key));
             ArcTypes.Set(item, ArcTypes.LuxuryItem);
             InspectableHelper.InitInspectableItem(item);
             int quality = genuine ? 5 : RollPirateQuality();

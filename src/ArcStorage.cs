@@ -46,9 +46,19 @@ namespace DeepSpaceArcade
             catch (Exception e) { ArcLog.Error("ArcStorage.OnDirectoryInit failed", e); }
         }
 
+        internal static void Unregister()
+        {
+            if (_hooked)
+            {
+                ModHook.OnModItemDirectoryInit -= OnDirectoryInit;
+                _hooked = false;
+            }
+            _liveDir = null;
+        }
+
         internal static void RegisterIntoLive()
         {
-            ModItemDirectory dir = _liveDir ?? UnityEngine.Object.FindObjectOfType<ModItemDirectory>();
+            ModItemDirectory dir = _liveDir != null ? _liveDir : UnityEngine.Object.FindObjectOfType<ModItemDirectory>();
             if (dir == null) { ArcLog.Info("ArcStorage: ModItemDirectory 尚未就绪"); return; }
             _liveDir = dir;
             RegisterEntries(dir);
@@ -235,6 +245,7 @@ namespace DeepSpaceArcade
     /// 原版给物品挂 CONTRABAND_ITEM_TAG 的入口就是 InitContrabandItem（两个重载），
     /// 在这里补一次判定，玩家拿到手的那一刻标签就已经在了，不用等塞进盒子才现算。
     /// </summary>
+    [HarmonyLib.HarmonyPriority(HarmonyLib.Priority.Normal)]
     [HarmonyLib.HarmonyPatch(typeof(ContrabandHelper), "InitContrabandItem", new Type[] { typeof(GameItem) })]
     internal static class ArcSmuggleableTagPatch
     {
@@ -245,6 +256,7 @@ namespace DeepSpaceArcade
         }
     }
 
+    [HarmonyLib.HarmonyPriority(HarmonyLib.Priority.Normal)]
     [HarmonyLib.HarmonyPatch(typeof(ContrabandHelper), "InitContrabandItem", new Type[] { typeof(GameItem), typeof(int) })]
     internal static class ArcSmuggleableTagLevelPatch
     {
@@ -257,25 +269,28 @@ namespace DeepSpaceArcade
 
     /// <summary>
     /// 检查环节的概率拦截。
-    /// 原版 InspectItem 返回"是否查出问题"，我们在这里对藏在伪装盒里的物品做一次掷骰。
-    ///
-    /// 012：这里同时是盗版罚没那条线的**对象流入口** —— 原版 RecursiveInspect 每走到一个物件就会调
-    /// 一次 <c>InspectItem</c>，所以"被走到"和"这一次伪装有没有放过它"在同一处就能一起拿到。
-    /// 骰子还是只掷这一次：先算 <c>AvoidsInspection</c>，再把结果原样告诉窄证据桥，绝不重复掷。
+    /// 原版 InspectItem 返回"是否查出问题"，我们在这里对藏在伪装盒里的违禁/失窃/盗版物品做一次掷骰。
     /// </summary>
-    [HarmonyLib.HarmonyPatch(typeof(ContrabandHelper), "InspectItem")]
+    [HarmonyLib.HarmonyPriority(HarmonyLib.Priority.Normal)]
+    [HarmonyLib.HarmonyPatch(typeof(ContrabandHelper), "InspectItem", new Type[] { typeof(GameItem) })]
     internal static class ArcDisguiseInspectPatch
     {
-        private static bool Prefix(GameItem gameItem)
+        private static bool Prefix(GameItem gameItem, ref bool __result)
         {
             try
             {
                 if (gameItem == null) return true;
+                bool suspicious = ContrabandHelper.IsContraband(gameItem)
+                                  || gameItem.IsTag("STOLEN_TAG")
+                                  || (ArcDiscs.TitleOf(gameItem) != null && !ArcDiscs.IsRealGenuine(gameItem));
+                if (!suspicious) return true;
+
                 bool avoided = ArcDisguise.AvoidsInspection(gameItem);
                 ArcPiracy.OnInspectItemVisited(gameItem, avoided);
                 if (!avoided) return true;
                 ArcLog.Info("disguise box hid an item from inspection");
-                return false;   // 跳过原判定，视为没查出
+                __result = false;
+                return false;   // 跳过原判定，明确视为未查出
             }
             catch (Exception e)
             {
