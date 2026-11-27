@@ -211,6 +211,8 @@ namespace DeepSpaceArcade
     ///   · key 还在  → 走原方法；
     ///   · key 丢了  → 现场补注册再返回，绝不回退成路人。
     /// </summary>
+    [HarmonyPriority(Priority.High)]
+    [HarmonyBefore("mod.freya_cornell")]
     [HarmonyPatch(typeof(SpriteDict), "GetSprite")]
     internal static class ArcSpriteDictGetSpritePatch
     {

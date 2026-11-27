@@ -469,6 +469,8 @@ namespace DeepSpaceArcade
     }
 
     /// <summary>被枪指着 → 害怕（只换表情，台词交给原版拔枪反应）。</summary>
+    [HarmonyPriority(Priority.High)]
+    [HarmonyBefore("mod.freya_cornell")]
     [HarmonyPatch(typeof(StoreUIManager), "EnterShootingMode")]
     internal static class ArcEnterShootingPatch
     {
@@ -483,6 +485,8 @@ namespace DeepSpaceArcade
     /// 收枪：成交过就回 sw_happy（继续陪玩家挑货），没成交才回默认 sw_portrait。
     /// 旧版本一律回 Neutral —— 于是玩家刚买完东西、被枪指一下再收枪，笑脸就没了。
     /// </summary>
+    [HarmonyPriority(Priority.High)]
+    [HarmonyBefore("mod.freya_cornell")]
     [HarmonyPatch(typeof(StoreUIManager), "ExitShootingMode")]
     internal static class ArcExitShootingPatch
     {
@@ -497,11 +501,17 @@ namespace DeepSpaceArcade
     }
 
     /// <summary>开枪当帧记下"被打死的那位"，防止尸体在 1 秒后的离开台词里开口。</summary>
+    [HarmonyPriority(Priority.High)]
+    [HarmonyBefore("mod.freya_cornell")]
     [HarmonyPatch(typeof(StoreUIManager), "Shoot")]
     internal static class ArcShootPatch
     {
-        private static void Postfix()
+        // __runOriginal：别的模组的 Prefix 拦下开枪时（例如群友模组"芙蕾雅在柜台就不让开枪"），
+        // 原版方法体没跑，这一枪根本没发生 —— 此时绝不能记录"被打死的人"，否则会把活人写成尸体。
+        // Harmony 2.4.2 起支持该参数，本机 0Harmony 正是 2.4.2。
+        private static void Postfix(bool __runOriginal)
         {
+            if (!__runOriginal) return;
             try { ArcExpressions.NoteShotClient(); }
             catch (Exception e) { ArcLog.Error("silver wolf shoot note failed", e); }
         }
@@ -514,6 +524,8 @@ namespace DeepSpaceArcade
     /// allDoneDialogue 只在"成交后需求全满足"时才由 OnDealAccepted 播。
     /// 所以"什么都没买就把人赶走"原本是静默的 —— 这里补一句失落台词再放她走。
     /// </summary>
+    [HarmonyPriority(Priority.High)]
+    [HarmonyBefore("mod.freya_cornell")]
     [HarmonyPatch(typeof(PlayerStore), "DismissCurrentClient")]
     internal static class ArcDismissPatch
     {
@@ -584,6 +596,8 @@ namespace DeepSpaceArcade
     ///   Postfix 再兜一次（万一别的模组先接管了同一个方法）。
     /// 原版与其他模组的联系人完全不受影响。
     /// </summary>
+    [HarmonyPriority(Priority.High)]
+    [HarmonyBefore("mod.freya_cornell")]
     [HarmonyPatch(typeof(LocHelper), "GetLocalizedClientName")]
     internal static class ArcClientNamePatch
     {
