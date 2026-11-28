@@ -330,6 +330,63 @@ internal static class Entry
             if (!File.Exists(p) || new FileInfo(p).Length < 200) { extraMissing++; Console.WriteLine("  missing extra tex: " + extraTextures[i]); }
         }
         Check(extraMissing == 0, "all 8 npc portraits, 5 newspaper illustrations, and 2 neon signs exist in Textures", "missing " + extraMissing);
+
+        // 银狼口型/眨眼动画图集与坐标不变量校验
+        string animPng = Path.Combine(textures, "anim_sw.png");
+        int aw, ah;
+        bool animOk = TryReadPngSize(animPng, out aw, out ah);
+        Check(animOk, "anim_sw.png exists and is a valid PNG");
+        var animSpecs = ArcPortraitAnimAtlas.Specs;
+        Check(animSpecs.Length == 4, "all four Silver Wolf expressions have portrait anim specs", "count=" + animSpecs.Length);
+        if (animOk)
+        {
+            int badRect = 0;
+            for (int i = 0; i < animSpecs.Length; i++)
+            {
+                var spec = animSpecs[i];
+                int bw, bh;
+                if (!TryReadPngSize(Path.Combine(textures, spec.SpriteKey + ".png"), out bw, out bh) || bw != spec.BaseW || bh != spec.BaseH)
+                {
+                    badRect++;
+                    continue;
+                }
+                if (spec.Blink.Valid)
+                {
+                    var r = spec.Blink;
+                    if (r.X < 0 || r.Y < 0 || r.X + r.W > aw || r.Y + r.H > ah
+                        || spec.EyeDstX < 0 || spec.EyeDstY < 0 || spec.EyeDstX + r.W > bw || spec.EyeDstY + r.H > bh)
+                        badRect++;
+                }
+                PatchRect[] mouths = { spec.M0, spec.M1, spec.M2, spec.M3 };
+                int validMouths = 0;
+                for (int m = 0; m < mouths.Length; m++)
+                {
+                    var mr = mouths[m];
+                    if (!mr.Valid) continue;
+                    validMouths++;
+                    if (mr.X < 0 || mr.Y < 0 || mr.X + mr.W > aw || mr.Y + mr.H > ah
+                        || spec.MouthDstX < 0 || spec.MouthDstY < 0 || spec.MouthDstX + mr.W > bw || spec.MouthDstY + mr.H > bh)
+                        badRect++;
+                }
+                if (validMouths < 3) badRect++;
+            }
+            Check(badRect == 0, "all Silver Wolf anim PatchRects fit inside anim_sw.png and base portraits", "bad=" + badRect);
+        }
+    }
+
+    private static bool TryReadPngSize(string path, out int w, out int h)
+    {
+        w = 0; h = 0;
+        if (!File.Exists(path)) return false;
+        byte[] head = new byte[24];
+        using (FileStream fs = File.OpenRead(path))
+        {
+            if (fs.Read(head, 0, 24) < 24) return false;
+        }
+        if (head[0] != 0x89 || head[1] != 0x50 || head[2] != 0x4E || head[3] != 0x47) return false;
+        w = (head[16] << 24) | (head[17] << 16) | (head[18] << 8) | head[19];
+        h = (head[20] << 24) | (head[21] << 16) | (head[22] << 8) | head[23];
+        return w > 0 && h > 0;
     }
 
     private static string Sha256(string path)

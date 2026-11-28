@@ -20,6 +20,8 @@ $project = Split-Path -Parent (Split-Path -Parent $here)      # tests\texts -> t
 $src = Join-Path $project 'src'
 $linesFile = Join-Path $src 'ArcSilverWolfLines.cs'
 if (!(Test-Path -LiteralPath $linesFile)) { throw "dialogue source not found: $linesFile" }
+$animAtlasFile = Join-Path $src 'ArcPortraitAnimAtlas.cs'
+if (!(Test-Path -LiteralPath $animAtlasFile)) { throw "anim atlas source not found: $animAtlasFile" }
 
 if ([string]::IsNullOrWhiteSpace($CacheDir)) {
     $CacheDir = Join-Path (Join-Path $project 'build\regression') 'texts'
@@ -56,7 +58,7 @@ $outDll = Join-Path $CacheDir 'TextsTests.dll'
 $cfg = Join-Path $CacheDir 'TextsTests.runtimeconfig.json'
 [System.IO.File]::WriteAllText($cfg, '{"runtimeOptions":{"tfm":"net10.0","framework":{"name":"Microsoft.NETCore.App","version":"10.0.0"}}}', (New-Object System.Text.UTF8Encoding($false)))
 
-$sources = @($linesFile, (Join-Path $here 'Program.cs'))
+$sources = @($linesFile, $animAtlasFile, (Join-Path $here 'Program.cs'))
 Say ''
 Say '--- compile (2 sources, no host references) ---'
 $argv = @($csc, '/nologo', '/target:exe', '/nostdlib+', '/langversion:9.0', '/optimize+',

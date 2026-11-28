@@ -19,6 +19,17 @@
   - 根因：下单后仅一次性 `QueueFuturClient(..., 1)`（且在 `StoreState.MORNING` 会被原版 `+1` 延至后天），次日 `HandleFutureClientQueue` 又以 `AddClient` 压入当天客流队尾；一旦提前打烊或客流截断，`DismissClientStack` 清空队尾导致银狼送货员永久丢失，而 `FlagPackPending` 保持 true 且无补排，7699 永久停在「配送中」；
   - 修复：新增 `VarPendingPackDueDay`（`sw_pack_due`）；下单按 `MORNING ? 0 : 1` 精准次日达；`OnGenerateCustomerLate` 每日开店优先检查 `FlagPackPending && day >= dueDay`，清除 `futurStoreClientIdQueue` 残留并以 `AddNextClient` 提到队首送达；`OnGameLoaded` 在营业中读档自动救活老存档卡死多天的待单；`ArcDelivery.DeliverPendingPack` 抽取 `ClearPendingPackState()` 确保异常不可恢复货单也释放待单锁。
 
+### 本轮改动（2026-11-28，分支 `feat/freya-arcade-portrait-lipsync`，银狼立绘口型 + 眨眼，尚未真机复验）
+
+给银狼 4 张基准立绘加本地口型开合与眨眼，全部离线程序化生成像素补丁。
+
+- **美术**：`art/gen_portrait_anim.py` 在原画严格的 4×4 逻辑像素网格上逐格绘制；闭眼以原画师自己的 `sw_sad` 半闭眼为底并保留压眼刘海；`sw_afraid` 原本就是张嘴，因此反向生成 m0（抿嘴）/ m1 / m3，静默档回到原图；输出单张图集 `Textures/anim_sw.png`（4.9 KB）。
+- **坐标**：脚本同时生成 `src/ArcPortraitAnimAtlas.cs`。
+- **运行时**：`src/ArcPortraitAnim.cs` 复用 `StoreUIManager.Update` 的既有 Postfix 心跳，**不新增任何 Harmony Patch 目标**；`Graphics.CopyTexture` 局部刷新，静止帧零写入。`ArcExpressions.Tick()` 的"成交后表情守护"新增 `ArcPortraitAnim.IsDisplaySpriteFor(...)` 判断，避免把动画代理 sprite 误判成被写回默认图而反复重刷。
+- **4 张基准立绘 PNG 一个字节都没动**（`tests/texts` 的 SHA-256 黄金锁全过）。
+
+**验证**：`Run-Regression.ps1 -Mod All` 全过（appraisal 142 / texts 33）；`-PublicRelease -Scan` 能力面为空；`New-ReleasePackage.ps1` 两包零能力通过。**尚未真机验证**。
+
 ### 历史改动（2026-11-28，v0.2.4 蒸馏实证代码改进项清零，尚未真机复验）
 
 落实 [待办-代码改进项.md](../共享开发/模组制作经验库/待办-代码改进项.md) 全部离线可落地项并发布工坊 v0.2.4：

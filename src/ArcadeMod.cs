@@ -84,6 +84,7 @@ namespace DeepSpaceArcade
             Release("ArcPiracy", ArcPiracy.Unregister);
             Release("ArcInterop", ArcInterop.Unregister);
             Release("ArcRegistry", ArcRegistry.Shutdown);
+            Release("ArcPortraitAnim", ArcPortraitAnim.ResetSessionState);
             Release("ArcExpressions", ArcExpressions.ResetSessionState);
             Release("ArcLabeler", ArcLabeler.ResetSessionState);
             Release(destroyViews ? "ArcInspect.DisposeView" : "ArcInspect.Hide", () =>
@@ -179,6 +180,7 @@ namespace DeepSpaceArcade
                 ArcIntel.Reset();
                 ArcMachines.ResetSessionState();
                 ArcRepair.OnWorldLoaded();
+                ArcPortraitAnim.ResetSessionState();
                 ArcExpressions.ResetSessionState();
                 ArcLabeler.ResetSessionState();
                 ArcInspect.Hide();

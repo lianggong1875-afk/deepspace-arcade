@@ -44,7 +44,7 @@ if (!$refPack) { throw "No local .NET reference pack under $RefPackRoot" }
 $netRefs = Get-ChildItem -LiteralPath (Join-Path $refPack.FullName 'ref\net10.0') -Filter '*.dll' |
     ForEach-Object { '/reference:' + $_.FullName }
 
-$hostNames = @('Assembly-CSharp', 'Assembly-CSharp-firstpass', '0Harmony', 'UnityEngine.CoreModule', 'UnityEngine.UI',
+$hostNames = @('Assembly-CSharp', 'Assembly-CSharp-firstpass', 'Febucci.TextAnimator.Runtime', '0Harmony', 'UnityEngine.CoreModule', 'UnityEngine.UI',
                'Unity.TextMeshPro', 'UnityEngine.AudioModule', 'UnityEngine.UIModule', 'UnityEngine.TextRenderingModule',
                'UnityEngine.JSONSerializeModule', 'UnityEngine.Physics2DModule', 'UnityEngine.ImageConversionModule',
                'UnityEngine.InputLegacyModule', 'Newtonsoft.Json')
