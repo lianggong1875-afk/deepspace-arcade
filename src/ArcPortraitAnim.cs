@@ -17,7 +17,11 @@ namespace DeepSpaceArcade
     /// </summary>
     internal static class ArcPortraitAnim
     {
-        private static readonly int[] MouthSequence = { 1, 2, 3, 2, 1, 0, 2, 3, 1, 2 };
+        /// <summary>
+        /// 口型帧序列：刻意留大量 0（闭口），让嘴部呈现「说几个字—停一下」的自然节奏，
+        /// 而不是一路开合到底的连珠炮。配合下方 0.16~0.24 秒的步进，约 4~6 Hz。
+        /// </summary>
+        private static readonly int[] MouthSequence = { 1, 0, 2, 0, 3, 0, 1, 2, 0, 0 };
 
         private static Dictionary<string, PortraitAnimSpec> _specs;
         private static readonly Dictionary<string, Texture2D> _atlasCache = new Dictionary<string, Texture2D>(StringComparer.Ordinal);
@@ -373,7 +377,9 @@ namespace DeepSpaceArcade
             if (_mouthStepTimer <= 0f)
             {
                 _mouthSeqIndex = (_mouthSeqIndex + 1) % MouthSequence.Length;
-                _mouthStepTimer = UnityEngine.Random.Range(0.085f, 0.115f);
+                // 0.085~0.115 秒（约 9~12 Hz）在真机上像抽搐/连珠炮；降到 0.16~0.24 秒（约 4~6 Hz）
+                // 才是人说话时口型变化的节奏。
+                _mouthStepTimer = UnityEngine.Random.Range(0.16f, 0.24f);
             }
             return MouthSequence[_mouthSeqIndex];
         }

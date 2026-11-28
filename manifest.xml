@@ -3,7 +3,7 @@
   <ID>deepspace_arcade</ID>
   <Name>深空电玩</Name>
   <Author>liangongqianxia</Author>
-  <ModVersion>0.2.8</ModVersion>
+  <ModVersion>0.2.9</ModVersion>
   <Description>空间站的二手游戏生意：正版与盗版游戏光盘、可刻录空白盘与刻录机、光栅协处理器与光栈内存、组装式游戏终端（带显卡与内存插槽，可拼装整机）、游戏与硬件专属店铺霓虹招牌，以及「二手翻新当全新卖」的成色鉴定。含鉴定手册图文、光盘收纳盒与夹层藏私货、每周新作发售事件（新作限时溢价，存货同步换行情）、电子整备套件与光盘修复膏的整备闭环、日常散客卖家上门送货、银狼的四态立绘引导剧情与 7699 加密订货专线、二手游戏商开局。与角色模组完全独立，可单独启用或停用。</Description>
   <GameVersions>
     <Version>0.46D</Version>

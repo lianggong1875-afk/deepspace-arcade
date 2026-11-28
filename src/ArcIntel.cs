@@ -65,7 +65,13 @@ namespace DeepSpaceArcade
             Offer offer;
             if (!Offers.TryGetValue(client, out offer) || offer == null) return false;
 
-            if (offer.Settled) return true;
+            // 已经结算过的这一单：不能再扣钱，但也必须刷新界面，
+            // 否则原版最后那句 RefreshUI() 被我们拦掉后按钮状态会停在"可购买"上。
+            if (offer.Settled)
+            {
+                if (ui != null) ui.RefreshUI();
+                return true;
+            }
             if (client.isBusinessComplete || NegociationUIManager.IsTradeLocked()
                 || !client.isIntroduced || !store.CanPay(ShadyServiceCost))
                 return true;
@@ -89,6 +95,18 @@ namespace DeepSpaceArcade
             // 替换尾节点，避免原版 OnDismiss 再次排期原版事件
             client.acceptDealDialogue = intro;
             client.acceptDealDialogueLastLine = last;
+
+            // ★ 关键：StoreClient.CompleteClientCreation() 是在客户**创建时**读取当时的
+            //   acceptDealDialogue / acceptDealDialogueLastLine 并挂上
+            //   `() => OnDealAccepted(那个对象)` 的。我们是在运行时才替换成新的对话对象，
+            //   那两条委托早已挂在旧对象上 —— 不手动补挂，OnDealAccepted 永远不会被调用，
+            //   allDoneDialogue（内含 CurrentClientLeave()）就接不上，真机表现就是
+            //   「情报说完了，人卡在柜台不走，只能走过去遣散」。这里显式补回同一条链路。
+            last.startAction = (Action)Delegate.Combine(last.startAction, (Action)(() =>
+            {
+                try { client.OnDealAccepted(last); }
+                catch (Exception e) { ArcLog.Error("intel deal-accepted graft failed", e); }
+            }));
 
             store.playerCash -= ShadyServiceCost;
             client.CompleteBusiness();
