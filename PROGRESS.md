@@ -7,13 +7,24 @@
 
 | | 版本 | DLL SHA-256 | 状态 |
 | --- | --- | --- | --- |
-| **最新开发版** | `build\latest`（49 源文件，0 Transpiler） | `8B53DF52E963F0C6D8A6EE73F3A62DCBC30D588E4131DD6ED137FF638FC9A99B` | 0 警告 0 错误；`appraisal`(172) + `texts`(33) 全绿；**未真机复验** |
-| **最新零能力公开版** | `build\public`（`-PublicRelease`） | `1EB4B0C58231A2C258C549E52EBE9F106E3A27F21C367BF9505FDFB9DC930D2A` | 0 警告 0 错误；`ModScanner` `Refused: False` 空能力；conflict_scan ERROR=0；**游戏占用本地 Mods 未装机、未真机复验** |
-| **最新已上线工坊包** | v0.2.8（r7，`3846263529`，2026-11-28） | `1EB4B0C58231A2C258C549E52EBE9F106E3A27F21C367BF9505FDFB9DC930D2A` | 零能力公开包（175 文件、`fileSize=5947323`、`Public`、`banned=False`）已上传更新至 Steam 创意工坊；**未真机复验** |
+| **最新开发版** | `build\latest`（49 源文件，0 Transpiler） | `786AAB2AF21977C6FA321403B2442581119C5EE41DEE453AB94FE9F394BE9862` | 0 警告 0 错误；`appraisal`(172) + `texts`(33) 全绿；**未真机复验** |
+| **最新零能力公开版** | `build\public`（`-PublicRelease`） | `B0335CD1A3834F86B6CF3A8F13F9ADC61545B5D39951C526F694D2ACB776B4BB` | 0 警告 0 错误；`ModScanner` `Refused: False` 空能力；conflict_scan ERROR=0；**游戏占用本地 Mods 未装机、未真机复验** |
+| **最新已上线工坊包** | v0.2.9（r8，`3846263529`，2026-11-28） | `B0335CD1A3834F86B6CF3A8F13F9ADC61545B5D39951C526F694D2ACB776B4BB` | 零能力公开包（175 文件、`fileSize=5948859`、`Public`、`banned=False`）已上传更新至 Steam 创意工坊；**未真机复验** |
 
 宿主 `Assembly-CSharp.dll`：`725CB999D019DFF1FF31BED353C7F9BB8D81A7605A15DE1F80F5A3A6CF7B1D05`
 
-### 本轮改动（2026-11-28，v0.2.8 合并发布：多疑点质疑修复 + 银狼 7699 卡配送根治 + 银狼立绘口型与眨眼，尚未真机复验）
+### 本轮改动（2026-11-28，v0.2.9：口型节奏 / 情报贩子收尾 / 买家兴趣行 / 收藏者识破，尚未真机复验）
+
+- **口型节奏降到人的说话频率（`src/ArcPortraitAnim.cs`）**：步进由 `0.085~0.115s`（9~12 Hz，真机表现为抽搐/连珠炮）改为 `0.16~0.24s`（4~6 Hz）；帧序列由 `1,2,3,2,1,0,2,3,1,2` 改为 `1,0,2,0,3,0,1,2,0,0`，其中一半是闭口，形成「说几个字—停一下」的自然停顿。
+- **修复情报贩子说完情报卡在柜台不离开（`src/ArcIntel.cs`）**：
+  - 根因：`StoreClient.CompleteClientCreation()` 在客户创建时就已把 `() => OnDealAccepted(对话对象)` 挂到**当时的** `acceptDealDialogueLastLine` 上；`ArcIntel` 是运行时才替换成自己的情报对话，那两条委托仍挂在旧对象上 → `OnDealAccepted` 永不触发 → `allDoneDialogue`（内含 `CurrentClientLeave()`）接不上 → 人永久卡在柜台。
+  - 修复：在设置 `acceptDealDialogueLastLine` 之后显式补挂同一条收尾链路；同时修掉已结算单重复点交易按钮时不刷新界面导致按钮卡在「可购买」的问题。
+- **买家面板补齐「兴趣」行（`src/ArcTypes.cs`、`src/ArcadeMod.cs`）**：
+  - 照工坊实证模组 `3829298269 DeepSpaceIceCity` 的范式：把 5 个私有兴趣标签（`GAME_DISC_TAG` / `GAME_HARDWARE_TAG` / `GAME_GPU_TAG` / `GAME_RAM_TAG` / `GAME_CONSOLE_TAG`）登记进 `TypeHelper.ALL_TYPES_LIST`（该表全原版仅 2 个使用点、都在 `BuildInfoBlock` 做渲染白名单，不参与任何判定），并成对接管 `TypeHelper.GetTypeDisplayName` / `GetTypeColor` 提供显示名与配色，避免 `[Translation Error]`；两个 Postfix 均先比长度再比前缀，原版类型零分配放行。
+- **上层区游戏收藏者改为照原版识破链路把关（`src/ArcClients.cs`、`src/ArcNpcTraits.cs`）**：
+  - 不再用 `willAcceptItem` 谓词硬拦，改为兴趣=游戏光盘 + 新增 `Eye.LicenseCheck` 眼力档（只核 `CATEGORY_GAME_LICENSE` 版权真伪，不碰磨损/翻新/缺陷）；盗版盘一放上柜台即由原版 `OnItemPlaced → ClientExposeFeature` 当场拆穿并扣声望，且 `PlayerStore.CanSellThisItem` 见到 `CanClientExposeAnyFeatureDeep` 为真直接拒卖。
+
+### 历史改动（2026-11-28，v0.2.8 合并发布：多疑点质疑修复 + 银狼 7699 卡配送根治 + 银狼立绘口型与眨眼，尚未真机复验）
 
 - **彻底根治银狼 7699 专线卡「配送中」（`src/ArcSilverWolf.cs`、`src/ArcDelivery.cs`、`src/ArcSilverWolfLines.cs`）**：
   - 去除 `QueueFuturClient`（原版 `MORNING` 自动 `+1` 与双轨队列打架导致错日/压队尾）改为 `FlagPackPending + VarPendingPackDueDay` 单一事实源调度，次日开店 `OnGenerateCustomerLate` 优先 `AddNextClient` 排第一位；
