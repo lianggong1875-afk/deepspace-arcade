@@ -395,27 +395,30 @@ namespace DeepSpaceArcade
         /// 只要留一条 GAME_DISC_TAG，盗版盘就能绕开正版要求被收走。
         /// 所以两个列表清空，只挂一条真实谓词（读 realCondition）。
         ///
-        /// 眼力按用户口径设为 Blunt：这位客人**看不出**货色猫腻，他能只收正版
-        /// 靠的是上面那条事前谓词，不是靠当场识破。
+        /// 【2026-11-28 改】改为**照原版识破链路**实现"只要正版"，不再靠谓词硬拦：
+        ///   · 兴趣放 `GAME_DISC_TAG` → 原版 `BuildInfoBlock` 自己渲染「兴趣：游戏光盘」；
+        ///   · 眼力用 `LicenseCheck`（只核版权真伪）→ 盗版盘一放上柜台，
+        ///     原版 `OnItemPlaced → ClientExposeFeature` 当场拆穿并扣声望，
+        ///     同时 `PlayerStore.CanSellThisItem` 见到 `CanClientExposeAnyFeatureDeep` 为真直接拒卖。
+        /// 这样"放上去会被发现"是玩家看得见的反馈，而不是默默收不进去。
         /// </summary>
         internal static StoreClient CreateUpperGameCollector()
         {
             StoreClient c = new StoreClient();
             CommonBuyer(c, IdUpperGameCollector, "上层区游戏收藏者", FaceBuyer3,
                         StoreClientFactionSetup.InitUpperLevelCitizen,
-                        ArcNpcTraits.Eye.Blunt,
+                        ArcNpcTraits.Eye.LicenseCheck,
                         750 + RNG.GetRandomInt(0, 250) + StoreStation.GetDayCounter());
 
             Say(c);
 
-            // 刻意留空：任何一条宽泛标签都会整体绕开下面的正版谓词
+            // 兴趣：游戏光盘。原版 `clientBuyingTagList` 里的品类名会被 BuildInfoBlock 渲染成「兴趣」行
+            // （该标签已登记进 TypeHelper.ALL_TYPES_LIST，显示名/配色由 ArcType*Patch 提供）。
             c.clientBuyingTagList.Clear();
             c.clientBuyingIdList.Clear();
-            c.willAcceptItem = ArcShowcase.AcceptUpperGoods;
+            c.clientBuyingTagList.Add(ArcDiscs.TagDisc);
 
-            Seal(c, ArcNpcTraits.Eye.Blunt);
-            // Seal 里 CompleteClientCreation 可能会补东西，谓词在这里再钉一次
-            c.willAcceptItem = ArcShowcase.AcceptUpperGoods;
+            Seal(c, ArcNpcTraits.Eye.LicenseCheck);
             return c;
         }
 

@@ -58,7 +58,15 @@ namespace DeepSpaceArcade
             /// <summary>行家眼：磨损、翻新、装机这类手艺痕迹躲不过（对应原作 LL / Sec / Rev / Scav）。</summary>
             Sharp = 2,
             /// <summary>通查：连真伪贴标都核（对应原作 TradeBoard，唯一会查赝品与假印花的档）。</summary>
-            Trained = 3
+            Trained = 3,
+            /// <summary>
+            /// **只核版权真伪**，不碰磨损/翻新/缺陷/装机/行情。
+            /// 专供"只要正版、但别的一概不管"的买家（上层区游戏收藏者）：
+            /// 放开这一档后，盗版盘放上柜台就会被原版 `OnItemPlaced → ClientExposeFeature` 当场拆穿，
+            /// 并且 `PlayerStore.CanSellThisItem` 见到 `CanClientExposeAnyFeatureDeep` 为真会直接拒卖 ——
+            /// 等于用原版识破链路实现"只收正版"，不需要任何硬编码黑名单或谓词拦截。
+            /// </summary>
+            LicenseCheck = 4
         }
 
         /// <summary>
@@ -109,6 +117,10 @@ namespace DeepSpaceArcade
                 case Eye.Trained:
                     // 通查：电玩这六类全在能力清单里
                     return true;
+
+                case Eye.LicenseCheck:
+                    // 只认版权真伪这一项：能拆穿盗版，但看不出磨损/翻新/缺陷
+                    return string.Equals(category, ArcDiscs.CategoryLicense, StringComparison.Ordinal);
             }
             return false;
         }
