@@ -78,7 +78,7 @@ namespace DeepSpaceArcade
             catch (Exception e) { ArcLog.Error("silver wolf hook failed", e); }
         }
 
-        /// <summary>读档后：名片自愈 + 老存档补排首次登门。</summary>
+        /// <summary>读档后：名片自愈 + 待配送订单救活 + 老存档补排首次登门。</summary>
         private static void OnGameLoaded()
         {
             try
@@ -89,6 +89,7 @@ namespace DeepSpaceArcade
                 if (ArcState.Has(ArcState.FlagIntroDone))
                 {
                     EnsurePhoneRegistered();
+                    HealStuckPendingDeliveryOnLoad();
                     return;
                 }
                 QueueIntroIfNeeded(true);
@@ -98,7 +99,7 @@ namespace DeepSpaceArcade
 
         /// <summary>
         /// 每天生成客人的时机（和退休枪匠同一层）。
-        /// 这里负责：首次登门补排 + 每周定期供货。
+        /// 这里负责：首次登门补排 + 电话待配送订单优先插队/丢失自愈 + 每周定期供货。
         /// </summary>
         private static void OnGenerateCustomerLate(StoreClientManager manager)
         {
@@ -110,6 +111,13 @@ namespace DeepSpaceArcade
                 if (!ArcState.Has(ArcState.FlagIntroDone))
                 {
                     QueueIntroIfNeeded(false);
+                    return;
+                }
+
+                // 优先保障：电话订货的待配送订单绝不压在普通客队尾，也绝不因提前打烊丢失而永久卡在「配送中」
+                if (EnsurePendingDeliveryScheduled(manager, day))
+                {
+                    // 当天已经安排银狼上门交货时，同日不再叠每周定期供货，免得同一天出现两次银狼
                     return;
                 }
 
@@ -126,6 +134,68 @@ namespace DeepSpaceArcade
                 }
             }
             catch (Exception e) { ArcLog.Error("silver wolf schedule failed", e); }
+        }
+
+        /// <summary>
+        /// 待配送订单优先调度与丢失自愈：
+        ///   · 原版 HandleFutureClientQueue 走 AddClient 会把送货员压在队尾，玩家提前打烊或客流截断就会直接被清掉，
+        ///     导致 FlagPackPending 永久为 true、电话簿永远停在「配送中」。
+        ///   · 只要到了约定送达日（day >= dueDay，旧档缺 dueDay 默认 0 立即触发），立刻清掉 futureQueue 残留并用
+        ///     AddNextClient 提到队列最前，保证开店第一时间送达。
+        /// </summary>
+        private static bool EnsurePendingDeliveryScheduled(StoreClientManager manager, int day)
+        {
+            if (manager == null || !ArcState.Has(ArcState.FlagPackPending)) return false;
+
+            int dueDay = ArcState.GetValue(ArcState.VarPendingPackDueDay, 0);
+            if (dueDay > 0 && day < dueDay) return false;
+
+            PlayerStore ps = ArcHost.Store;
+            if (ps != null) RemoveFromFutureQueue(ps, ArcSilverWolfLines.ClientIdDelivery);
+
+            if (IsAtCounter(ArcSilverWolfLines.ClientIdDelivery)
+                || IsInStack(manager, ArcSilverWolfLines.ClientIdDelivery))
+            {
+                return true;
+            }
+
+            manager.AddNextClient(CreateDelivery());
+            ArcLog.Info("silver wolf pending delivery scheduled at front (day=" + day + ", due=" + dueDay + ")");
+            return true;
+        }
+
+        /// <summary>
+        /// 读档救活：若玩家在开店中读入一个已卡在「配送中」多天的存档，当场插到下一位上门交货。
+        /// 尚未开店（MORNING/CLOSED）时由开店的 OnGenerateCustomerLate 接管，无需提前插栈。
+        /// </summary>
+        private static void HealStuckPendingDeliveryOnLoad()
+        {
+            if (!ArcState.Has(ArcState.FlagPackPending)) return;
+            PlayerStore ps = ArcHost.Store;
+            if (ps == null || ps.storeClientManager == null) return;
+
+            int day = ArcHost.Day(0);
+            if (day < 1) return;
+            int dueDay = ArcState.GetValue(ArcState.VarPendingPackDueDay, 0);
+            if (dueDay > 0 && day < dueDay) return;
+
+            if (ps.storeState == PlayerStore.StoreState.OPEN)
+            {
+                EnsurePendingDeliveryScheduled(ps.storeClientManager, day);
+            }
+        }
+
+        private static void RemoveFromFutureQueue(PlayerStore ps, string id)
+        {
+            if (ps == null || ps.futurStoreClientIdQueue == null || ps.futurStoreClientDayQueue == null) return;
+            for (int i = ps.futurStoreClientIdQueue.Count - 1; i >= 0; i--)
+            {
+                if (ps.futurStoreClientIdQueue[i] == id)
+                {
+                    ps.futurStoreClientIdQueue.RemoveAt(i);
+                    if (i < ps.futurStoreClientDayQueue.Count) ps.futurStoreClientDayQueue.RemoveAt(i);
+                }
+            }
         }
 
         /// <summary>
@@ -483,6 +553,7 @@ namespace DeepSpaceArcade
                 catch (Exception e) { ArcLog.Error("silver wolf delivery failed", e); }
             });
             c.OnArrival = (Action)Delegate.Combine(c.OnArrival, deliver);
+            first.startAction = (Action)Delegate.Combine(first.startAction, deliver);
             first.SetEndAction(deliver);
 
             // 同 CreateSupply：只为 allDoneDialogue 才调 AddBasicDialog，
@@ -736,15 +807,14 @@ namespace DeepSpaceArcade
 
             bool committed = ArcState.SetValue(ArcState.VarPendingPackOrder, orderId)
                           && ArcState.SetValue(ArcState.VarPendingPack, (int)pack)
+                          && ArcState.SetValue(ArcState.VarPendingPackDueDay, day + 1)
                           && ArcDelivery.WriteManifest(manifest)
                           && ArcState.SetText(ArcState.VarPendingPackLock, "")
                           && ArcState.SetText(ArcState.VarPendingPackHeal, "");
             if (!committed)
             {
                 // 写不进去就什么都不留：不竖待单、不扣冷却、不排次日客。
-                ArcState.SetValue(ArcState.VarPendingPack, 0);
-                ArcState.SetText(ArcState.VarPendingPackItems, "");
-                ArcState.SetValue(ArcState.VarPendingPackOrder, 0);
+                ArcDelivery.ClearPendingPackState();
                 host.NextDialogue().SetText(name, ArcMarketTexts.OrderNotAvailable).SetEndAction(HangUp);
                 ArcLog.Warn("silver wolf phone order refused: pack state could not be written and verified");
                 return;
@@ -753,9 +823,7 @@ namespace DeepSpaceArcade
             // 总开关最后竖：它一旦为真，交付路径就会按上面这份编号+快照补货。
             if (!ArcState.Set(ArcState.FlagPackPending))
             {
-                ArcState.SetValue(ArcState.VarPendingPack, 0);
-                ArcState.SetText(ArcState.VarPendingPackItems, "");
-                ArcState.SetValue(ArcState.VarPendingPackOrder, 0);
+                ArcDelivery.ClearPendingPackState();
                 host.NextDialogue().SetText(name, ArcMarketTexts.OrderNotAvailable).SetEndAction(HangUp);
                 ArcLog.Warn("silver wolf phone order refused: the pending flag could not be written");
                 return;
@@ -766,12 +834,22 @@ namespace DeepSpaceArcade
                 try { client.UseService(); }
                 catch (Exception e) { ArcLog.Warn("silver wolf phone cooldown failed: " + e.Message); }
             }
-            try { ArcHost.Store?.QueueFuturClient(ArcSilverWolfLines.ClientIdDelivery, 1); }
+            try
+            {
+                PlayerStore store = ArcHost.Store;
+                if (store != null)
+                {
+                    // 原版 QueueFuturClient 在 MORNING 状态会自动把传入天数再 +1，早上提前下单传 0 才能保证次日达
+                    int delayDays = store.storeState == PlayerStore.StoreState.MORNING ? 0 : 1;
+                    RemoveFromFutureQueue(store, ArcSilverWolfLines.ClientIdDelivery);
+                    store.QueueFuturClient(ArcSilverWolfLines.ClientIdDelivery, delayDays);
+                }
+            }
             catch (Exception e) { ArcLog.Error("silver wolf delivery queue failed", e); }
 
             host.NextDialogue().SetText(name, ArcSilverWolfLines.PhoneConfirmOrder).SetEndAction(HangUp);
             ArcLog.Info("silver wolf phone order placed: #" + orderId + " " + pack
-                        + " (" + manifest.Count + " item(s))");
+                        + " (" + manifest.Count + " item(s), dueDay=" + (day + 1) + ")");
         }
 
         private static Dialogue SingleLine(string name, string line)

@@ -7,13 +7,19 @@
 
 | | 版本 | DLL SHA-256 | 状态 |
 | --- | --- | --- | --- |
-| **最新开发版** | `build\latest`（47 源文件，0 Transpiler） | `0C090F6B57E102005CFDB46C5BE40227586D1F856681CACA34A89137FF3ADE03` | 0 警告 0 错误；`appraisal`(142) + `texts`(30) 全绿；**未真机复验** |
-| **最新零能力公开版** | `build\public`（`-PublicRelease`） | `AD1BE33EF8B110B82EAF748A0602211E6846E8FDB3261522A5D3F1D97951959E` | 0 警告 0 错误；`ModScanner` `Refused: False` 空能力；conflict_scan ERROR=0；**未真机复验** |
-| **最新已上线工坊包** | v0.2.4（r5，`3846263529`，2026-11-28） | `AD1BE33EF8B110B82EAF748A0602211E6846E8FDB3261522A5D3F1D97951959E` | 零能力公开包（174 文件、`Public`、`banned=False`）已发布更新至工坊；**未真机复验** |
+| **最新开发版** | `build\latest`（47 源文件，0 Transpiler） | `686D1102E890CC156E95990ADB689DE2942832AF323C9849AEAEC2FF4D352D0B` | 0 警告 0 错误；`appraisal`(142) + `texts`(30) 全绿；**未真机复验** |
+| **最新零能力公开版** | `build\public`（`-PublicRelease`） | `C1A746EF331492AEEF13BFC9202B6CBAF2290F2D4E707D298296611D34622689` | 0 警告 0 错误；`ModScanner` `Refused: False` 空能力；conflict_scan ERROR=0；已同步装机；**未真机复验** |
+| **最新已上线工坊包** | v0.2.5（r6，`3846263529`，2026-11-28） | `C1A746EF331492AEEF13BFC9202B6CBAF2290F2D4E707D298296611D34622689` | 零能力公开包（174 文件、`Public`）已上传更新至 Steam 创意工坊；**未真机复验** |
 
 宿主 `Assembly-CSharp.dll`：`725CB999D019DFF1FF31BED353C7F9BB8D81A7605A15DE1F80F5A3A6CF7B1D05`
 
-### 本轮改动（2026-11-28，v0.2.4 蒸馏实证代码改进项清零，尚未真机复验）
+### 本轮改动（2026-11-28，v0.2.5 修复银狼配送 4 天不到漏洞，尚未真机复验）
+
+- **根治银狼 7699 电话订货永久卡死「配送中」漏洞（`src/ArcState.cs`、`src/ArcDelivery.cs`、`src/ArcSilverWolf.cs`）**：
+  - 根因：下单后仅一次性 `QueueFuturClient(..., 1)`（且在 `StoreState.MORNING` 会被原版 `+1` 延至后天），次日 `HandleFutureClientQueue` 又以 `AddClient` 压入当天客流队尾；一旦提前打烊或客流截断，`DismissClientStack` 清空队尾导致银狼送货员永久丢失，而 `FlagPackPending` 保持 true 且无补排，7699 永久停在「配送中」；
+  - 修复：新增 `VarPendingPackDueDay`（`sw_pack_due`）；下单按 `MORNING ? 0 : 1` 精准次日达；`OnGenerateCustomerLate` 每日开店优先检查 `FlagPackPending && day >= dueDay`，清除 `futurStoreClientIdQueue` 残留并以 `AddNextClient` 提到队首送达；`OnGameLoaded` 在营业中读档自动救活老存档卡死多天的待单；`ArcDelivery.DeliverPendingPack` 抽取 `ClearPendingPackState()` 确保异常不可恢复货单也释放待单锁。
+
+### 历史改动（2026-11-28，v0.2.4 蒸馏实证代码改进项清零，尚未真机复验）
 
 落实 [待办-代码改进项.md](../共享开发/模组制作经验库/待办-代码改进项.md) 全部离线可落地项并发布工坊 v0.2.4：
 - **P0-1 跨模组兼容**：`ArcShowcase.cs` `ArcShowcaseGetTypesPatch` 由 `Prefix return false` 降级为 **Postfix 追加**（`MergeTypesPostfix`），彻底兼容 Proper Signboards（21w 订阅）的 Transpiler 改写；

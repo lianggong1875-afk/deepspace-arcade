@@ -55,6 +55,8 @@ namespace DeepSpaceArcade
         internal const string VarPendingPackLock = "sw_pack_lock";
         /// <summary>已经为哪一单补全过快照（旧档没有 manifest 时只允许补一次）。</summary>
         internal const string VarPendingPackHeal = "sw_pack_heal";
+        /// <summary>这一单最早应送达的游戏天数（下单时记 today + 1；用于漏客/打烊后的次日优先补排）。</summary>
+        internal const string VarPendingPackDueDay = "sw_pack_due";
 
         /// <summary>订单号起点：老存档没有 sw_pack_seq 时从这里开始发号。</summary>
         internal const int FirstPackOrderId = 1000;

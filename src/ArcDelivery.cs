@@ -103,7 +103,8 @@ namespace DeepSpaceArcade
                     manifest = BuildPackManifest(pack, day, out reason);
                     if (manifest == null || !WriteManifest(manifest))
                     {
-                        ArcLog.Warn("silver wolf delivery short: " + ArcMarketTexts.DeliveryShort);
+                        ArcLog.Error("silver wolf delivery manifest unrecoverable (" + (reason ?? "write failed") + "), clearing pending lock");
+                        ClearPendingPackState();
                         return;
                     }
                 }
@@ -145,17 +146,23 @@ namespace DeepSpaceArcade
 
                 // 银狼已经到店交货，无论柜台杂物是否挡掉部分单件，都清掉待单状态：
                 // 货到付款没有预先扣钱，绝不把 7699 永久锁死在「配送中」。
-                ArcState.Clear(ArcState.FlagPackPending);
-                ArcState.SetValue(ArcState.VarPendingPack, 0);
-                ArcState.SetValue(ArcState.VarPendingPackOrder, 0);
-                ArcState.SetValue(ArcState.VarPendingPackDone, 0);
-                ArcState.SetText(ArcState.VarPendingPackItems, "");
-                ArcState.SetText(ArcState.VarPendingPackLock, "");
-                ArcState.SetText(ArcState.VarPendingPackHeal, "");
+                ClearPendingPackState();
                 ArcLog.Info("silver wolf delivery completed: placed=" + placedCount + "/" + manifest.Count
                             + (skippedCount > 0 ? (" skipped=" + skippedCount) : ""));
             }
             catch (Exception e) { ArcLog.Error("silver wolf delivery failed", e); }
+        }
+
+        internal static void ClearPendingPackState()
+        {
+            ArcState.Clear(ArcState.FlagPackPending);
+            ArcState.SetValue(ArcState.VarPendingPack, 0);
+            ArcState.SetValue(ArcState.VarPendingPackOrder, 0);
+            ArcState.SetValue(ArcState.VarPendingPackDone, 0);
+            ArcState.SetValue(ArcState.VarPendingPackDueDay, 0);
+            ArcState.SetText(ArcState.VarPendingPackItems, "");
+            ArcState.SetText(ArcState.VarPendingPackLock, "");
+            ArcState.SetText(ArcState.VarPendingPackHeal, "");
         }
     }
 
