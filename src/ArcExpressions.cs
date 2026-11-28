@@ -311,7 +311,9 @@ namespace DeepSpaceArcade
                 Sprite cur = mono.image.sprite;
                 Sprite happySp = ArcPortrait.Get(ArcSilverWolfLines.SpriteHappy);
                 Sprite afraidSp = ArcPortrait.Get(ArcSilverWolfLines.SpriteAfraid);
-                if (ReferenceEquals(cur, happySp) || ReferenceEquals(cur, afraidSp)) return;
+                if (ReferenceEquals(cur, happySp) || ReferenceEquals(cur, afraidSp)
+                    || ArcPortraitAnim.IsDisplaySpriteFor(cur, ArcSilverWolfLines.SpriteHappy)
+                    || ArcPortraitAnim.IsDisplaySpriteFor(cur, ArcSilverWolfLines.SpriteAfraid)) return;
 
                 Apply(ArcExpression.Happy);
                 ArcLog.Info("silver wolf expression guard -> happy");
@@ -582,7 +584,7 @@ namespace DeepSpaceArcade
         }
     }
 
-    /// <summary>每帧心跳：成交后把被写回默认图的立绘改回 sw_happy（零分配快速路径）。</summary>
+    /// <summary>每帧心跳：成交后表情守护与银狼立绘口型/眨眼动画（零分配快速路径）。</summary>
     [HarmonyPriority(Priority.High)]
     [HarmonyBefore("mod.freya_cornell")]
     [HarmonyPatch(typeof(StoreUIManager), "Update", new Type[0])]
@@ -592,6 +594,8 @@ namespace DeepSpaceArcade
         {
             try { ArcExpressions.Tick(); }
             catch (Exception e) { ArcLog.Error("silver wolf expression tick failed", e); }
+            try { ArcPortraitAnim.Tick(); }
+            catch (Exception e) { ArcLog.Error("silver wolf portrait anim tick failed", e); }
         }
     }
 
