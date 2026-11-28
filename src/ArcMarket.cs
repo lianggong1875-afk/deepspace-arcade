@@ -681,6 +681,59 @@ namespace DeepSpaceArcade
         }
     }
 
+    /// <summary>
+    /// P2-3：ArcMarket 存档事务守卫 —— SaveGame 前备份 __arcade_market__ 快照，
+    /// 仅当原版 SaveGame 完整执行（__runOriginal）才确认提交，异常中断则回滚旧值防半截写盘。
+    /// </summary>
+    [HarmonyPriority(Priority.Normal)]
+    [HarmonyBefore("mod.freya_cornell")]
+    [HarmonyPatch(typeof(PlayerStore), "SaveGame", new Type[0])]
+    internal static class ArcMarketSaveTxPatch
+    {
+        internal sealed class MarketTx
+        {
+            internal bool HadKey;
+            internal string OldValue;
+            internal bool Committed;
+        }
+
+        private static void Prefix(out MarketTx __state)
+        {
+            __state = new MarketTx();
+            try
+            {
+                PlayerStore store = ArcMarket.StoreOrNull();
+                if (store != null && store.itemDisplayNameCache != null)
+                    __state.HadKey = store.itemDisplayNameCache.TryGetValue(ArcMarket.StateKey, out __state.OldValue);
+            }
+            catch (Exception e) { ArcLog.Error("market SaveGame tx backup failed", e); }
+        }
+
+        private static void Postfix(bool __runOriginal, MarketTx __state)
+        {
+            if (__state != null && __runOriginal) __state.Committed = true;
+        }
+
+        private static Exception Finalizer(Exception __exception, MarketTx __state)
+        {
+            if (__state != null && (!__state.Committed || __exception != null))
+            {
+                try
+                {
+                    PlayerStore store = ArcMarket.StoreOrNull();
+                    if (store != null && store.itemDisplayNameCache != null)
+                    {
+                        if (__state.HadKey) store.itemDisplayNameCache[ArcMarket.StateKey] = __state.OldValue;
+                        else store.itemDisplayNameCache.Remove(ArcMarket.StateKey);
+                        ArcLog.Warn("market SaveGame aborted -> rolled back state snapshot");
+                    }
+                }
+                catch (Exception e) { ArcLog.Error("market SaveGame tx rollback failed", e); }
+            }
+            return __exception;
+        }
+    }
+
     [HarmonyPriority(Priority.Normal)]
     [HarmonyPatch(typeof(StoreEventManager), "OnDayStart", new Type[0])]
     internal static class ArcMarketDayStartPatch

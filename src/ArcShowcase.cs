@@ -102,7 +102,67 @@ namespace DeepSpaceArcade
             return null;
         }
 
-        /// <summary>有本模组展柜货时合并原版与专类按价值降序取前 N 个；否则返回 null 放行原版。</summary>
+        /// <summary>
+        /// Postfix 合并专类：保留原版（含 Proper Signboards 等 Transpiler 改写）算出的结果，
+        /// 仅在展柜存在本模组商品时，将原版候选（剔除已归专类的本模组货值）与本模组专类合并按价值降序去重截断。
+        /// </summary>
+        internal static void MergeTypesPostfix(ref List<string> result)
+        {
+            if (!PlayerStore.HasInstance) return;
+            List<GameItem> items = ShowcaseItems();
+            if (items == null || items.Count == 0) return;
+
+            int gameVal = 0, hwVal = 0;
+            bool hasGame = false, hasHw = false;
+            for (int i = 0; i < items.Count; i++)
+            {
+                GameItem item = items[i];
+                if (item == null) continue;
+                ArcadeKind kind = KindOf(item);
+                if (kind == ArcadeKind.None) continue;
+                int v = (int)item.GetNegociatedValue();
+                if (kind == ArcadeKind.Game) { hasGame = true; gameVal += v; }
+                else { hasHw = true; hwVal += v; }
+            }
+            if (!hasGame && !hasHw) return;
+
+            PlayerStore store = ArcHost.Store;
+            if (store == null) return;
+
+            // 基于原版/他模组 Postfix 前的候选列表计算剔除本模组专类后的净货值，保留他模组（如 Proper Signboards）扩展出的类型
+            List<KeyValuePair<string, int>> merged = new List<KeyValuePair<string, int>>();
+            HashSet<string> seen = new HashSet<string>(StringComparer.Ordinal);
+            if (result != null)
+            {
+                for (int i = 0; i < result.Count; i++)
+                {
+                    string t = result[i];
+                    if (string.IsNullOrEmpty(t) || t == TypeGame || t == TypeHardware || !seen.Add(t)) continue;
+                    int val;
+                    if (!TryTrimTypeTotalValue(t, out val))
+                    {
+                        // 未被本模组占用的类型（含他模组招牌引入的类型），用原版 GetTypeTotalValue 取值保底
+                        val = ShowcaseHelper.GetTypeTotalValue(t);
+                        if (val <= 0) val = 1;
+                    }
+                    if (val > 0) merged.Add(new KeyValuePair<string, int>(t, val));
+                }
+            }
+
+            if (hasGame && gameVal > 0 && seen.Add(TypeGame))
+                merged.Add(new KeyValuePair<string, int>(TypeGame, gameVal));
+            if (hasHw && hwVal > 0 && seen.Add(TypeHardware))
+                merged.Add(new KeyValuePair<string, int>(TypeHardware, hwVal));
+
+            merged.Sort((a, b) => b.Value.CompareTo(a.Value));
+            int slots = store.GetShowcaseTypeVisitorCount();
+            List<string> next = new List<string>(Math.Min(slots, merged.Count));
+            for (int i = 0; i < merged.Count && next.Count < slots; i++)
+                next.Add(merged[i].Key);
+            result = next;
+        }
+
+        /// <summary>纯计算入口（供离线单测/诊断调用）：有本模组展柜货时合并原版与专类按价值降序取前 N 个；否则返回 null。</summary>
         internal static List<string> ComposeTypes(List<GameItem> items)
         {
             if (items == null || items.Count == 0 || !PlayerStore.HasInstance) return null;
@@ -259,17 +319,15 @@ namespace DeepSpaceArcade
     [HarmonyPatch(typeof(ShowcaseHelper), "GetDisplayCaseType", new Type[0])]
     internal static class ArcShowcaseGetTypesPatch
     {
-        private static bool Prefix(ref List<string> __result)
+        // P0-1：降级为 Postfix 追加，不写 Prefix return false，确保 Proper Signboards 等 Transpiler 改写正常生效
+        private static void Postfix(ref List<string> __result)
         {
-            if (ArcShowcase.InAug) return true;
+            if (ArcShowcase.InAug) return;
             try
             {
-                List<string> composed = ArcShowcase.ComposeTypes(ArcShowcase.ShowcaseItems());
-                if (composed == null) return true;
-                __result = composed;
-                return false;
+                ArcShowcase.MergeTypesPostfix(ref __result);
             }
-            catch (Exception e) { ArcLog.Error("showcase GetDisplayCaseType failed", e); return true; }
+            catch (Exception e) { ArcLog.Error("showcase GetDisplayCaseType postfix failed", e); }
         }
     }
 

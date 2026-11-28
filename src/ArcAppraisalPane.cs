@@ -82,7 +82,8 @@ namespace DeepSpaceArcade
                 for (int i = 0; i < ModLoader.Mods.Count; i++)
                 {
                     LoadedMod m = ModLoader.Mods[i];
-                    if (m == null || !m.IsEnabled) continue;
+                    // P2-7：过滤 LoadError 非空的失败加载模组，避免启用依赖面板触发空引用
+                    if (m == null || !m.IsEnabled || !string.IsNullOrEmpty(m.LoadError)) continue;
                     string id = m.Manifest == null ? null : m.Manifest.ID;
                     string title = m.Manifest == null ? null : m.Manifest.Name;
                     if ((!string.IsNullOrEmpty(id) && id.IndexOf("appraisal", StringComparison.OrdinalIgnoreCase) >= 0)

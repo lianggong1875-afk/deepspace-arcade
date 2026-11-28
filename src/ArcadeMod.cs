@@ -60,32 +60,46 @@ namespace DeepSpaceArcade
 
         private void ShutdownAll(bool destroyViews)
         {
-            if (_hookedLoaded)
+            // P2-5：具名反注册账本 —— 单步隔离捕获并带名称打日志，杜绝前一步抛错拖垮后续退订
+            Release("ModHook.OnGameLoadedNormal", () =>
             {
-                ModHook.OnGameLoadedNormal -= OnGameLoaded;
-                _hookedLoaded = false;
-            }
+                if (_hookedLoaded)
+                {
+                    ModHook.OnGameLoadedNormal -= OnGameLoaded;
+                    _hookedLoaded = false;
+                }
+            });
             _registered = false;
-            ArcDiscs.Unregister();
-            ArcHardware.Unregister();
-            ArcShowcase.Unregister();
-            ArcMachines.Unregister();
-            ArcStorage.Unregister();
-            ArcSigns.Unregister();
-            ArcRefurbish.Unregister();
-            ArcRepair.Unregister();
-            ArcMarket.Unregister();
-            ArcPerks.Unregister();
-            ArcClients.Unregister();
-            ArcPiracy.Unregister();
-            ArcInterop.Unregister();
-            ArcRegistry.Shutdown();
-            ArcExpressions.ResetSessionState();
-            ArcLabeler.ResetSessionState();
-            if (destroyViews) ArcInspect.DisposeView();
-            else ArcInspect.Hide();
-            ArcBurnerAnim.Clear();
-            ArcNewspaperArt.Clear();
+            Release("ArcDiscs", ArcDiscs.Unregister);
+            Release("ArcHardware", ArcHardware.Unregister);
+            Release("ArcShowcase", ArcShowcase.Unregister);
+            Release("ArcMachines", ArcMachines.Unregister);
+            Release("ArcStorage", ArcStorage.Unregister);
+            Release("ArcSigns", ArcSigns.Unregister);
+            Release("ArcRefurbish", ArcRefurbish.Unregister);
+            Release("ArcRepair", ArcRepair.Unregister);
+            Release("ArcMarket", ArcMarket.Unregister);
+            Release("ArcPerks", ArcPerks.Unregister);
+            Release("ArcClients", ArcClients.Unregister);
+            Release("ArcPiracy", ArcPiracy.Unregister);
+            Release("ArcInterop", ArcInterop.Unregister);
+            Release("ArcRegistry", ArcRegistry.Shutdown);
+            Release("ArcExpressions", ArcExpressions.ResetSessionState);
+            Release("ArcLabeler", ArcLabeler.ResetSessionState);
+            Release(destroyViews ? "ArcInspect.DisposeView" : "ArcInspect.Hide", () =>
+            {
+                if (destroyViews) ArcInspect.DisposeView();
+                else ArcInspect.Hide();
+            });
+            Release("ArcBurnerAnim", ArcBurnerAnim.Clear);
+            Release("ArcNewspaperArt", ArcNewspaperArt.Clear);
+        }
+
+        private static void Release(string name, Action action)
+        {
+            if (action == null) return;
+            try { action(); }
+            catch (Exception e) { ArcLog.Error("shutdown release failed [" + name + "]", e); }
         }
 
         public void HotReloadActivate()

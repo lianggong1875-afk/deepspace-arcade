@@ -221,4 +221,46 @@ namespace DeepSpaceArcade
             catch (Exception e) { ArcLog.Warn("MarkSpriteChanged failed: " + e.Message); }
         }
     }
+
+    /// <summary>
+    /// P2-1：物品图标自愈上移至 GameItemElement.ResolveSpriteByName Prefix（只认本模组 atlas，不进 SpriteDict 热点）。
+    /// 解决两类问题：1) 读档丢 useSpriteFromMod 导致原版走 LoadFromAtlas 返回白底问号；
+    /// 2) 热重载后 ModLoader.Mods 含 Manifest==null 占位条导致原版 Mods.Find NRE，或磁盘新图未进 Sprites 字典。
+    /// </summary>
+    [HarmonyPriority(Priority.High)]
+    [HarmonyBefore("mod.freya_cornell")]
+    [HarmonyPatch(typeof(GameItemElement), "ResolveSpriteByName", new Type[] { typeof(string) })]
+    internal static class ArcResolveSpritePatch
+    {
+        private static bool Prefix(GameItemElement __instance, string name, ref Sprite __result)
+        {
+            try
+            {
+                if (__instance == null || string.IsNullOrEmpty(name)) return true;
+                if (__instance.spriteAtlasPath != ArcCore.ModId) return true;
+
+                // 读档丢失 useSpriteFromMod 标记时顺手自愈，防止原版走 RenderHandler.LoadFromAtlas
+                if (!__instance.useSpriteFromMod)
+                    __instance.useSpriteFromMod = true;
+
+                LoadedMod mine = ArcAssets.Own();
+                Sprite sp = null;
+                if (mine != null && mine.Sprites != null)
+                    mine.Sprites.TryGetValue(name, out sp);
+                if (sp == null)
+                    sp = ArcAssets.EnsureItemSprite(name);
+                if (sp != null)
+                {
+                    __result = sp;
+                    return false;
+                }
+                return true;
+            }
+            catch (Exception e)
+            {
+                ArcLog.Error("ResolveSpriteByName prefix failed (" + name + ")", e);
+                return true;
+            }
+        }
+    }
 }

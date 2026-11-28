@@ -438,4 +438,103 @@ namespace DeepSpaceArcade
             }
         }
     }
+
+    /// <summary>
+    /// P1-3 / P2-2：读档旧档节点清理与迁移（SaveManager.DecodeNodes Prefix）。
+    /// 仅对显式确认已下线的 RetiredItemIds 做级联节点摘除（同步清理父节点 childItems / childItemInventoryNode
+    /// 平行列表防 KeyNotFoundException），并支持旧 ID 重命名映射，绝不误伤原版或其他模组物品。
+    /// </summary>
+    [HarmonyPriority(Priority.High)]
+    [HarmonyPatch(typeof(SaveManager), "DecodeNodes", new Type[] { typeof(List<SaveItemNode>) })]
+    internal static class ArcDecodeNodesMigrationPatch
+    {
+        // 显式确认已下线的历史物品 ID（追加后自动在读档前无损清理）
+        private static readonly HashSet<string> RetiredItemIds = new HashSet<string>(StringComparer.Ordinal);
+
+        // 旧物品 ID → 新物品 ID 无损改名表（按需登记）
+        private static readonly Dictionary<string, string> RenamedItemIds = new Dictionary<string, string>(StringComparer.Ordinal);
+
+        private static void Prefix(List<SaveItemNode> savedItems)
+        {
+            if (savedItems == null || savedItems.Count == 0) return;
+            try
+            {
+                if (RenamedItemIds.Count > 0)
+                {
+                    for (int i = 0; i < savedItems.Count; i++)
+                    {
+                        SaveItemNode node = savedItems[i];
+                        string nextId;
+                        if (node != null && !string.IsNullOrEmpty(node.identifier)
+                            && RenamedItemIds.TryGetValue(node.identifier, out nextId))
+                        {
+                            ArcLog.Info("save migration rename: " + node.identifier + " -> " + nextId);
+                            node.identifier = nextId;
+                        }
+                    }
+                }
+
+                if (RetiredItemIds.Count == 0) return;
+                DropRetiredCascade(savedItems, RetiredItemIds);
+            }
+            catch (Exception e) { ArcLog.Error("DecodeNodes migration prefix failed", e); }
+        }
+
+        internal static int DropRetiredCascade(List<SaveItemNode> nodes, HashSet<string> retiredIds)
+        {
+            if (nodes == null || nodes.Count == 0 || retiredIds == null || retiredIds.Count == 0) return 0;
+
+            HashSet<long> dropUuids = new HashSet<long>();
+            Dictionary<long, SaveItemNode> byUuid = new Dictionary<long, SaveItemNode>(nodes.Count);
+            for (int i = 0; i < nodes.Count; i++)
+            {
+                SaveItemNode n = nodes[i];
+                if (n == null) continue;
+                byUuid[n.uuid] = n;
+                if (!string.IsNullOrEmpty(n.identifier) && retiredIds.Contains(n.identifier))
+                    dropUuids.Add(n.uuid);
+            }
+            if (dropUuids.Count == 0) return 0;
+
+            // 级联收集被摘除容器节点的所有后代 uuid，避免留下悬空子树
+            List<long> queue = new List<long>(dropUuids);
+            for (int qi = 0; qi < queue.Count; qi++)
+            {
+                SaveItemNode cur;
+                if (!byUuid.TryGetValue(queue[qi], out cur) || cur.childItems == null) continue;
+                for (int i = 0; i < cur.childItems.Count; i++)
+                {
+                    long cid = cur.childItems[i];
+                    if (dropUuids.Add(cid)) queue.Add(cid);
+                }
+            }
+
+            // 同步裁剪所有保留父节点的 childItems 与 childItemInventoryNode 平行列表
+            for (int i = 0; i < nodes.Count; i++)
+            {
+                SaveItemNode n = nodes[i];
+                if (n == null || dropUuids.Contains(n.uuid) || n.childItems == null || n.childItems.Count == 0) continue;
+                for (int j = n.childItems.Count - 1; j >= 0; j--)
+                {
+                    if (!dropUuids.Contains(n.childItems[j])) continue;
+                    n.childItems.RemoveAt(j);
+                    if (n.childItemInventoryNode != null && j < n.childItemInventoryNode.Count)
+                        n.childItemInventoryNode.RemoveAt(j);
+                }
+            }
+
+            int removed = 0;
+            for (int i = nodes.Count - 1; i >= 0; i--)
+            {
+                SaveItemNode n = nodes[i];
+                if (n != null && dropUuids.Contains(n.uuid))
+                {
+                    nodes.RemoveAt(i);
+                    removed++;
+                }
+            }
+            if (removed > 0) ArcLog.Info("save migration dropped retired nodes: " + removed);
+            return removed;
+        }
+    }
 }

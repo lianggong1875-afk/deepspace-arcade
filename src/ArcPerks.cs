@@ -20,6 +20,10 @@ namespace DeepSpaceArcade
 
         private static bool _registered;
         private static bool _hooked;
+        private static int _cacheEpoch = -1;
+        private static bool _pawnActive;
+        private static bool _appraiserActive;
+        private static int _worldEpoch;
 
         internal static void Register()
         {
@@ -27,30 +31,27 @@ namespace DeepSpaceArcade
             {
                 try
                 {
-                    StartingPerkList.RegisterModPerk(new StartingPerk
-                    {
-                        id = IdPawnshop,
-                        cost = 3,
-                        type = StartingPerk.StartingPerkType.POSITIVE,
-                        source = ArcadeMod.ModId,
-                        iconKey = IconKey("arc_burner"),
-                        rawName = "下层区二手游戏商",
-                        rawDescription = "前任店主留下的家当：一台光盘刻录机、五张空白盘，"
-                                       + "外加三枚来路不明的刻录源芯片。",
-                    });
-                    StartingPerkList.RegisterModPerk(new StartingPerk
-                    {
-                        id = IdAppraiser,
-                        cost = 1,
-                        type = StartingPerk.StartingPerkType.NEUTRAL,
-                        source = ArcadeMod.ModId,
-                        iconKey = IconKey("arc_manual"),
-                        rawName = "下层区旧货鉴定人",
-                        rawDescription = "一本《下层区游戏盘鉴别手册》，还有一张前任店主收来的"
-                                       + "盒装盘 —— 真假你自己看。",
-                    });
+                    // P1-1：统一走 ModHelper.AddStartingPerk，支持 Func<string> 懒本地化、互斥与额外槽位
+                    ModHelper.AddStartingPerk(
+                        ArcadeMod.ModId,
+                        IdPawnshop,
+                        cost: 3,
+                        type: StartingPerk.StartingPerkType.POSITIVE,
+                        name: () => "下层区二手游戏商",
+                        description: () => "前任店主留下的家当：一台光盘刻录机、五张空白盘，"
+                                         + "外加三枚来路不明的刻录源芯片。",
+                        iconKey: IconKey("arc_burner"));
+                    ModHelper.AddStartingPerk(
+                        ArcadeMod.ModId,
+                        IdAppraiser,
+                        cost: 1,
+                        type: StartingPerk.StartingPerkType.NEUTRAL,
+                        name: () => "下层区旧货鉴定人",
+                        description: () => "一本《下层区游戏盘鉴别手册》，还有一张前任店主收来的"
+                                         + "盒装盘 —— 真假你自己看。",
+                        iconKey: IconKey("arc_manual"));
                     _registered = true;
-                    ArcLog.Info("perks registered: " + IdPawnshop + ", " + IdAppraiser);
+                    ArcLog.Info("perks registered via ModHelper: " + IdPawnshop + ", " + IdAppraiser);
                 }
                 catch (Exception e) { ArcLog.Error("perk register failed", e); }
             }
@@ -60,9 +61,10 @@ namespace DeepSpaceArcade
                 try
                 {
                     ModHook.OnNewGameStarted += OnNewGameStarted;
+                    ModHook.OnGameLoadedNormal += InvalidateCache;
                     _hooked = true;
                 }
-                catch (Exception e) { ArcLog.Error("hook OnNewGameStarted failed", e); }
+                catch (Exception e) { ArcLog.Error("hook perk lifecycle failed", e); }
             }
         }
 
@@ -71,22 +73,45 @@ namespace DeepSpaceArcade
             if (_hooked)
             {
                 ModHook.OnNewGameStarted -= OnNewGameStarted;
+                ModHook.OnGameLoadedNormal -= InvalidateCache;
                 _hooked = false;
             }
+            InvalidateCache();
             if (_registered)
             {
-                try { StartingPerkList.RemoveModPerks(ArcadeMod.ModId); }
+                try { ModHelper.RemoveStartingPerks(ArcadeMod.ModId); }
                 catch (Exception e) { ArcLog.Error("perk unregister failed", e); }
                 _registered = false;
             }
         }
 
+        /// <summary>P1-2：读档/新档代次失效，所有常驻天赋判断走运行时问门而非 OnNewGameStarted 一次性状态。</summary>
+        internal static void InvalidateCache()
+        {
+            _worldEpoch++;
+            _cacheEpoch = -1;
+            _pawnActive = false;
+            _appraiserActive = false;
+        }
+
+        private static void EnsureCache()
+        {
+            if (_cacheEpoch == _worldEpoch) return;
+            _pawnActive = SafeActive(IdPawnshop);
+            _appraiserActive = SafeActive(IdAppraiser);
+            _cacheEpoch = _worldEpoch;
+        }
+
+        internal static bool IsPawnshopActive() { EnsureCache(); return _pawnActive; }
+        internal static bool IsAppraiserActive() { EnsureCache(); return _appraiserActive; }
+
         private static void OnNewGameStarted(string saveId)
         {
             try
             {
-                bool pawn = SafeActive(IdPawnshop);
-                bool appr = SafeActive(IdAppraiser);
+                InvalidateCache();
+                bool pawn = IsPawnshopActive();
+                bool appr = IsAppraiserActive();
                 if (!pawn && !appr) return;
 
                 if (pawn)
@@ -124,7 +149,8 @@ namespace DeepSpaceArcade
 
         private static bool SafeActive(string id)
         {
-            return !string.IsNullOrEmpty(id) && StartingPerk.IsPerkActive(id);
+            if (string.IsNullOrEmpty(id) || !PlayerStore.HasInstance) return false;
+            return ModHelper.IsStartingPerkActive(id);
         }
 
         /// <summary>

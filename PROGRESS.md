@@ -7,13 +7,21 @@
 
 | | 版本 | DLL SHA-256 | 状态 |
 | --- | --- | --- | --- |
-| **最新开发版** | `build\latest`（47 源文件，0 Transpiler） | `27D9CCCDE5A7F2BA01B423A3FEC39C5EF776E43593D141B95606039137415CEA` | 0 警告 0 错误；`appraisal`(142) + `texts`(30) 全绿；**未真机复验** |
-| **最新零能力公开版** | `build\public`（`-PublicRelease`） | `1B8A673C1E428402CAA899E5B79320A506831810ABFA6CB541C67F467993BD0A` | 0 警告 0 错误；`ModScanner` `Refused: False` 空能力；conflict_scan ERROR=0（`GameItem.GetDisplayName` 热点清零）；**未真机复验** |
-| **最新已上线工坊包** | v0.2.3（r4，`3846263529`，2026-11-28） | `1B8A673C1E428402CAA899E5B79320A506831810ABFA6CB541C67F467993BD0A` | 零能力公开包（174 文件、`fileSize=5924933`、`banned=False`）已安装并发布工坊；**未真机复验** |
+| **最新开发版** | `build\latest`（47 源文件，0 Transpiler） | `0C090F6B57E102005CFDB46C5BE40227586D1F856681CACA34A89137FF3ADE03` | 0 警告 0 错误；`appraisal`(142) + `texts`(30) 全绿；**未真机复验** |
+| **最新零能力公开版** | `build\public`（`-PublicRelease`） | `AD1BE33EF8B110B82EAF748A0602211E6846E8FDB3261522A5D3F1D97951959E` | 0 警告 0 错误；`ModScanner` `Refused: False` 空能力；conflict_scan ERROR=0；**未真机复验** |
+| **最新已上线工坊包** | v0.2.4（r5，`3846263529`，2026-11-28） | `AD1BE33EF8B110B82EAF748A0602211E6846E8FDB3261522A5D3F1D97951959E` | 零能力公开包（174 文件、`Public`、`banned=False`）已发布更新至工坊；**未真机复验** |
 
 宿主 `Assembly-CSharp.dll`：`725CB999D019DFF1FF31BED353C7F9BB8D81A7605A15DE1F80F5A3A6CF7B1D05`
 
-### 本轮改动（2026-11-28，阶段 2 `fix/arcade-p0-audit-fixes`，尚未真机复验）
+### 本轮改动（2026-11-28，v0.2.4 蒸馏实证代码改进项清零，尚未真机复验）
+
+落实 [待办-代码改进项.md](../共享开发/模组制作经验库/待办-代码改进项.md) 全部离线可落地项并发布工坊 v0.2.4：
+- **P0-1 跨模组兼容**：`ArcShowcase.cs` `ArcShowcaseGetTypesPatch` 由 `Prefix return false` 降级为 **Postfix 追加**（`MergeTypesPostfix`），彻底兼容 Proper Signboards（21w 订阅）的 Transpiler 改写；
+- **P1-1 / P1-2 开局天赋升级**：`ArcPerks.cs` 迁至 `ModHelper.AddStartingPerk` / `RemoveStartingPerks`（支持懒本地化），并补齐按读档/新档代次缓存的运行时问门 `IsPawnshopActive()` / `IsAppraiserActive()`；
+- **P1-4 杜绝满柜吞货**：`ArcDelivery.cs` 银狼送货改走 identifier 重载 `store.TryAddDirectSellingItemToTable(id, isOwend: false)`，满柜前检不造物不销毁；
+- **P2-1 / P1-3 / P2-2 / P2-3 / P2-5 / P2-7**：`ArcSpriteFix.cs` 新增 `GameItemElement.ResolveSpriteByName` Prefix 自愈（只认 `deepspace_arcade`，读档丢 `useSpriteFromMod` 自愈）；`ArcRegistry.cs` 新增 `SaveManager.DecodeNodes` Prefix 保守级联清理/改名迁移；`ArcMarket.cs` 新增 `SaveGame` 快照异常回滚事务守卫；`ArcadeMod.cs` 落地具名热重载反注册账本 `Release("模块名", Action)`；`ArcAppraisalPane.cs` 软依赖探测补齐 `LoadError` 过滤。
+
+### 历史改动（2026-11-28，阶段 2 `fix/arcade-p0-audit-fixes`，尚未真机复验）
 
 按全面代码审查清单一次性清零全部 9 项 P0 缺陷 + 撤离红线 + 核心 P1 优化：
 - **撤离红线与卸载安全**：盒装光盘改为直接 `EnableTag(ARC_GAME_BOX / ARC_GAME_BOX_<key>)`（含读档 `ResyncStock` 补打），彻底删除 `ArcMarketItemTagPatch`（退出 Appraisal Assistant 五红线）；`ArcMarket` 接入 `ES3Type.WriteProperties` 浅克隆写盘剥离 + 完整日程/低迷/已知态回放，卸载零 `[Translation Error]`。

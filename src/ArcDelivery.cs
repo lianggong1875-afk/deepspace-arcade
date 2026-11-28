@@ -129,21 +129,12 @@ namespace DeepSpaceArcade
                         continue;
                     }
 
-                    GameItem item = DirectoryMaster.Item(id, false);
-                    if (item == null)
-                    {
-                        ArcLog.Warn("silver wolf delivery: failed to spawn " + id);
-                        skippedCount++;
-                        continue;
-                    }
-
-                    // 货到付款：按未拥有摆上柜台待售，玩家必须跟银狼谈价结账。
-                    // 以前这里错写成了 owned=true + EmporiumTryAdd，结果整包货直接白进玩家背包。
-                    GeneralHelper.SetItemOwned(item, false);
-                    bool placed = store.TryAddDirectSellingItemToTable(item, false);
+                    // P1-4：货到付款改走 identifier 重载，原版先判 frontInvinvElement.CanTakeAnything()，
+                    // 柜台全满时直接返回 false 且不创建/销毁物品实例（避免传 GameItem 重载触发 TryAcceptAllOrDestroy 静默销毁）。
+                    bool placed = store.TryAddDirectSellingItemToTable(id, isOwend: false);
                     if (!placed)
                     {
-                        ArcLog.Warn("silver wolf delivery item skipped (counter full): " + id);
+                        ArcLog.Warn("silver wolf delivery item skipped (counter full or missing): " + id);
                         skippedCount++;
                         continue;
                     }
