@@ -7,13 +7,19 @@
 
 | | 版本 | DLL SHA-256 | 状态 |
 | --- | --- | --- | --- |
-| **最新开发版** | `build\latest`（47 源文件，0 Transpiler） | `686D1102E890CC156E95990ADB689DE2942832AF323C9849AEAEC2FF4D352D0B` | 0 警告 0 错误；`appraisal`(142) + `texts`(30) 全绿；**未真机复验** |
-| **最新零能力公开版** | `build\public`（`-PublicRelease`） | `C1A746EF331492AEEF13BFC9202B6CBAF2290F2D4E707D298296611D34622689` | 0 警告 0 错误；`ModScanner` `Refused: False` 空能力；conflict_scan ERROR=0；已同步装机；**未真机复验** |
+| **最新开发版** | `build\latest`（47 源文件，0 Transpiler） | `D168F99D37451B6C613CB47F9317AEF2FDA3967007E2373C0EC9012B2FFA4128` | 0 警告 0 错误；`appraisal`(172) + `texts`(30) 全绿；**未真机复验** |
+| **最新零能力公开版** | `build\public`（`-PublicRelease`） | `BEF6E814B3520AFE3B444F6CD294C504D352E28E9F8BF19DD2955658ABAE6316` | 0 警告 0 错误；`ModScanner` `Refused: False` 空能力；conflict_scan ERROR=0；**游戏占用未装机、未真机复验** |
 | **最新已上线工坊包** | v0.2.5（r6，`3846263529`，2026-11-28） | `C1A746EF331492AEEF13BFC9202B6CBAF2290F2D4E707D298296611D34622689` | 零能力公开包（174 文件、`Public`）已上传更新至 Steam 创意工坊；**未真机复验** |
 
 宿主 `Assembly-CSharp.dll`：`725CB999D019DFF1FF31BED353C7F9BB8D81A7605A15DE1F80F5A3A6CF7B1D05`
 
-### 本轮改动（2026-11-28，v0.2.5 修复银狼配送 4 天不到漏洞，尚未真机复验）
+### 本轮改动（2026-11-28，`fix/arcade-confront-multi-defect` 修复多疑点翻新件/盗版盘质疑必败，尚未真机复验）
+
+- **修复多疑点翻新件 / 盗版光盘无法成功质疑与自检（`src/ArcInspect.cs`、`tests/appraisal/Program.cs`）**：
+  - 根因：原版 `InspectionUIManager` 的 `toggle1..toggle5` 挂在同一 `ToggleGroup`（互斥单选，界面最多勾选 1 项），而 `ArcInspect.VerdictMask` 此前要求勾选与真实缺陷逐位全集相等（`p == t`），导致 2~4 处破绽的翻新硬件/盗版盘在单选模式下无论点中哪处真破绽均 100% 判错并扣声望（自检同样失败）；
+  - 修复（方案 A，对齐原版 `InspectableHelper.IsConfrontCorrect`）：将 `VerdictMask` 改为子集真判——有破绽物品勾选非空且所选每一项均为合法真实破绽即通过（混选无破绽部位、越界或全不勾仍判错）；无破绽物品卖家对质恒失败、自检仅全不勾时通过；同时在 `SubmitConfront` 失败日志补打 `picked/truth/slots` 诊断字段，在 `tests/appraisal/Program.cs` 补齐 30 条单/多疑点、自检与 `ProbeItem` 回归断言（`appraisal` 142 → 172 全绿）。
+
+### 历史改动（2026-11-28，v0.2.5 修复银狼配送 4 天不到漏洞，尚未真机复验）
 
 - **根治银狼 7699 电话订货永久卡死「配送中」漏洞（`src/ArcState.cs`、`src/ArcDelivery.cs`、`src/ArcSilverWolf.cs`）**：
   - 根因：下单后仅一次性 `QueueFuturClient(..., 1)`（且在 `StoreState.MORNING` 会被原版 `+1` 延至后天），次日 `HandleFutureClientQueue` 又以 `AddClient` 压入当天客流队尾；一旦提前打烊或客流截断，`DismissClientStack` 清空队尾导致银狼送货员永久丢失，而 `FlagPackPending` 保持 true 且无补排，7699 永久停在「配送中」；

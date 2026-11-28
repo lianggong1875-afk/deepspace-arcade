@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Collections.Generic;
 using System.Reflection;
 using DeepSpaceArcade;
@@ -47,6 +47,7 @@ internal static class Entry
         SpriteCells();
         DescribeGuards();
         RefurbishGuards();
+        ConfrontVerdict();
         Console.WriteLine();
         Console.WriteLine("Appraisal: " + checks + " assertions, " + failures + " failed.");
         return failures != 0 ? 1 : 0;
@@ -555,5 +556,87 @@ internal static class Entry
         Check(ArcAppraisalReadout.SnapshotText(null, "zh") == null, "snapshot text of nothing is null");
         List<string> none = ArcAppraisalReadout.PlanLines(null, "x", "zh");
         Check(none.Count == 0, "plan lines of nothing is empty", "lines=" + none.Count);
+    }
+
+    // ------------------------------------------------------------------ 放大镜质疑与自检判定（对齐原版单选 ToggleGroup）
+    private static bool[] Mask(params bool[] bits) { return bits; }
+
+    private static void ConfrontVerdict()
+    {
+        // 1) 单疑点物品：命中该疑点通过，空选/错选/混选均失败
+        bool[] single = Mask(false, true, false, false, false);
+        Check(ArcInspect.VerdictMask(single, 5, Mask(false, true, false, false, false), true),
+              "single defect: confront succeeds when the defect is picked");
+        Check(!ArcInspect.VerdictMask(single, 5, Mask(false, false, false, false, false), true),
+              "single defect: confront fails when nothing is picked");
+        Check(!ArcInspect.VerdictMask(single, 5, Mask(true, false, false, false, false), true),
+              "single defect: confront fails when a clean slot is picked");
+        Check(!ArcInspect.VerdictMask(single, 5, Mask(true, true, false, false, false), true),
+              "single defect: confront fails when a clean slot is mixed with the defect");
+        Check(ArcInspect.VerdictMask(single, 5, Mask(false, true, false, false, false), false),
+              "single defect: self-check succeeds when the defect is picked");
+        Check(!ArcInspect.VerdictMask(single, 5, Mask(false, false, false, false, false), false),
+              "single defect: self-check fails when nothing is picked on a defective item");
+
+        // 2) 多疑点物品（2~3 处）：原版 UI 单选任意一处真实破绽即可质疑/自检成功，但混选假疑点或全不选必败
+        bool[] multi = Mask(true, false, true, true, false);
+        Check(ArcInspect.VerdictMask(multi, 5, Mask(true, false, false, false, false), true),
+              "multi defect: confront succeeds by picking 1st real defect (radio single-select)");
+        Check(ArcInspect.VerdictMask(multi, 5, Mask(false, false, true, false, false), true),
+              "multi defect: confront succeeds by picking 2nd real defect (radio single-select)");
+        Check(ArcInspect.VerdictMask(multi, 5, Mask(false, false, false, true, false), true),
+              "multi defect: confront succeeds by picking 3rd real defect (radio single-select)");
+        Check(ArcInspect.VerdictMask(multi, 5, Mask(true, false, true, false, false), true),
+              "multi defect: confront succeeds when a subset of real defects is picked");
+        Check(ArcInspect.VerdictMask(multi, 5, Mask(true, false, true, true, false), true),
+              "multi defect: confront succeeds when all real defects are picked");
+        Check(!ArcInspect.VerdictMask(multi, 5, Mask(false, true, false, false, false), true),
+              "multi defect: confront fails when a non-defect slot is picked");
+        Check(!ArcInspect.VerdictMask(multi, 5, Mask(true, true, false, false, false), true),
+              "multi defect: confront fails when a real defect and a clean slot are both picked");
+        Check(!ArcInspect.VerdictMask(multi, 5, Mask(false, false, false, false, false), true),
+              "multi defect: confront fails when nothing is picked");
+        Check(ArcInspect.VerdictMask(multi, 5, Mask(false, false, true, false, false), false),
+              "multi defect: self-check succeeds by picking any single real defect");
+        Check(!ArcInspect.VerdictMask(multi, 5, Mask(false, false, false, false, false), false),
+              "multi defect: self-check fails when nothing is picked");
+        Check(!ArcInspect.VerdictMask(multi, 5, Mask(false, false, false, false, true), false),
+              "multi defect: self-check fails when a clean slot is picked");
+
+        // 3) 无疑点物品（全新件/正版盘）：卖家对质恒失败；自检仅全不选时通过
+        bool[] clean = Mask(false, false, false, false, false);
+        Check(!ArcInspect.VerdictMask(clean, 5, Mask(false, false, false, false, false), true),
+              "clean item: confront fails when nothing is picked");
+        Check(!ArcInspect.VerdictMask(clean, 5, Mask(true, false, false, false, false), true),
+              "clean item: confront fails when any slot is picked");
+        Check(ArcInspect.VerdictMask(clean, 5, Mask(false, false, false, false, false), false),
+              "clean item: self-check succeeds when nothing is picked");
+        Check(!ArcInspect.VerdictMask(clean, 5, Mask(true, false, false, false, false), false),
+              "clean item: self-check fails when any slot is falsely picked");
+
+        // 4) 越界与非法参数防守
+        Check(!ArcInspect.VerdictMask(Mask(true, false, false, false, true), 4, Mask(false, false, false, false, true), true),
+              "out-of-range slot: picking slot beyond valid count fails");
+        Check(!ArcInspect.VerdictMask(single, 5, Mask(false, true, false, false, false, true), true),
+              "oversized picked array: trailing true beyond truth length fails");
+        Check(!ArcInspect.VerdictMask(single, 0, Mask(false, true, false, false, false), true),
+              "zero slots always fails");
+        Check(!ArcInspect.VerdictMask(null, 5, single, true) && !ArcInspect.VerdictMask(single, 5, null, true),
+              "null truth or picked always fails");
+
+        // 5) 真实 ProbeItem 夹具（翻新显卡带 2 处缺陷）：单选其中任意 1 处对质与自检均通过
+        ProbeItem refurbGpu = Hw("hw_gpu_mk2_refurb", ArcHardware.CondRefurb, ArcHardware.CondNew);
+        refurbGpu.ModifyTag(ArcInspect.CheckTags[0], (TagState s) => s.Enable().SetInt(ArcInspect.TagDefect));
+        refurbGpu.ModifyTag(ArcInspect.CheckTags[3], (TagState s) => s.Enable().SetInt(ArcInspect.TagDefect));
+        Check(ArcInspect.MatchVerdict(refurbGpu, Mask(true, false, false, false, false)),
+              "probe refurbished gpu (2 defects): single-select 1st defect confronts successfully");
+        Check(ArcInspect.MatchVerdict(refurbGpu, Mask(false, false, false, true, false)),
+              "probe refurbished gpu (2 defects): single-select 2nd defect confronts successfully");
+        Check(!ArcInspect.MatchVerdict(refurbGpu, Mask(false, true, false, false, false)),
+              "probe refurbished gpu (2 defects): single-select clean slot fails confront");
+        Check(ArcInspect.SelfCheckVerdict(refurbGpu, Mask(false, false, false, true, false)),
+              "probe refurbished gpu (2 defects): single-select real defect passes self-check");
+        Check(!ArcInspect.SelfCheckVerdict(refurbGpu, Mask(false, false, false, false, false)),
+              "probe refurbished gpu (2 defects): empty pick fails self-check");
     }
 }

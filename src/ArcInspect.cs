@@ -953,12 +953,13 @@ namespace DeepSpaceArcade
         // ================================================================ 对峙
         internal struct ConfrontResult
         {
-            internal bool Match;        // 选择与真实缺陷完全一致（且至少一处）
+            internal bool Match;        // 勾选非空且每一项都是真实缺陷（对齐原版单选 ToggleGroup）
             internal bool Committed;    // 揭露 + 原版 helper 都真的走完
         }
 
         /// <summary>
-        /// **纯匹配**，零副作用：恰好选中全部真实缺陷才算对，多选少选都算错。
+        /// **纯匹配**，零副作用：对齐原版 InspectionUIManager 单选 ToggleGroup，
+        /// 指出至少一处真实缺陷、且未勾选无破绽部位即判定通过。
         /// 探针 arcconfront 反射调用的就是它，所以拿到的是"判定"，不是"已经提交过了"。
         /// </summary>
         internal static bool TryConfront(GameItem item, bool[] picked)
@@ -972,9 +973,9 @@ namespace DeepSpaceArcade
         }
 
         /// <summary>
-        /// 自检判定：和卖家对质是**同一份**「真实缺陷 mask vs 勾选 mask」比较，只有一条不同 ——
-        /// 自检不要求"至少指出一处"。真无缺陷的货，玩家可以明确提交"未勾选 = 未发现异常"，
-        /// 这里绝不为了凑一次成功而假造缺陷。
+        /// 自检判定：与卖家对质共用同一份「真实缺陷 mask vs 勾选 mask」规则，只有一条不同 ——
+        /// 真无缺陷的货允许全不勾（明确确认未发现异常），真有缺陷的货仍须指出至少一处真实破绽，
+        /// 绝不为了凑一次成功而假造缺陷。
         /// </summary>
         internal static bool SelfCheckVerdict(GameItem item, bool[] picked)
         {
@@ -1005,26 +1006,32 @@ namespace DeepSpaceArcade
         }
 
         /// <summary>
-        /// 统一判定（卖家对质与自检共用）：逐位比较真实缺陷 mask 与勾选 mask。
-        /// 越界的格被勾 → 错；多选少选 → 错；requireAnyDefect 时一处都没勾也算错。
+        /// 统一判定（卖家对质与自检共用），对齐原版单选 ToggleGroup 交互：
+        ///   · 越界的格被勾 → 错；勾选了无破绽的部位（假疑点）→ 错；
+        ///   · 物品存在真实破绽（1~4 处）：勾选非空且所选每一项均为真实破绽（picked ⊆ truth）→ 对；
+        ///     （玩家在原版互斥单选框里指出任意一处真破绽即可拆穿，多破绽物品不再因无法多选而必败）
+        ///   · 物品无真实破绽：requireAnyDefect（卖家对质）必错；自检仅在全不勾时通过。
         /// </summary>
         internal static bool VerdictMask(bool[] truth, int slots, bool[] picked, bool requireAnyDefect)
         {
             if (truth == null || picked == null) return false;
             if (slots <= 0) return false;
             if (slots > truth.Length) slots = truth.Length;
-            bool any = false;
-            for (int i = 0; i < truth.Length; i++)
+            bool anyTruth = false;
+            bool anyPicked = false;
+            int len = Math.Max(truth.Length, picked.Length);
+            for (int i = 0; i < len; i++)
             {
                 bool legal = i < slots;
-                bool t = legal && truth[i];
+                bool t = legal && i < truth.Length && truth[i];
                 bool p = i < picked.Length && picked[i];
                 if (!legal && p) return false;
-                if (p != t) return false;
-                if (t) any = true;
+                if (p && !t) return false;
+                if (t) anyTruth = true;
+                if (p) anyPicked = true;
             }
-            if (requireAnyDefect && !any) return false;
-            return true;
+            if (requireAnyDefect) return anyTruth && anyPicked;
+            return anyTruth ? anyPicked : !anyPicked;
         }
 
         /// <summary>
@@ -1044,7 +1051,10 @@ namespace DeepSpaceArcade
                     if (ui != null) ui.OnConfrontFailed();
                 }
                 catch (Exception e) { ArcLog.Error("OnConfrontFailed 抛出异常", e); }
-                ArcLog.Info("confront -> 失败（选择与实物不符） " + SafeId(item));
+                ArcLog.Info("confront -> 失败（选择与实物不符） " + SafeId(item)
+                            + " picked=" + MaskString(picked)
+                            + " truth=" + MaskString(MarksOf(item))
+                            + " slots=" + SlotCountOf(item));
                 return r;
             }
 
