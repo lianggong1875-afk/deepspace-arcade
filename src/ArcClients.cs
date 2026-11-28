@@ -1,6 +1,5 @@
 using System;
 using System.Collections.Generic;
-using HarmonyLib;
 using UnityEngine;
 
 namespace DeepSpaceArcade
@@ -549,84 +548,6 @@ namespace DeepSpaceArcade
             if (store == null) return;
             try { store.AddDirectSellingItemToTable(identifier, isOwend: false); }
             catch (Exception e) { ArcLog.Error("seller place failed: " + identifier, e); }
-        }
-    }
-
-    /// <summary>
-    /// 本模组买家的「兴趣」行补齐（**纯显示层**，判定数据一个字都不动）。
-    ///
-    /// 背景：原版 <c>NegociationUIManager.BuildInfoBlock</c> 的「兴趣」行只从
-    /// <c>clientBuyingTagList</c> 里筛 <c>TypeHelper.ALL_TYPES_LIST</c> 的**品类名**来渲染。
-    /// 而本模组的买家用的全是自己的私有标签（<c>GAME_DISC_TAG</c> / <c>GAME_GPU_TAG</c> /
-    /// <c>GAME_RAM_TAG</c> / <c>GAME_CONSOLE_TAG</c>），一个都不在那个白名单里；
-    /// 上层区游戏收藏者更是刻意清空了标签表（只靠正版谓词把关）。
-    /// 结果就是：交易面板上一行"兴趣"都没有，玩家看不出这位客人到底想买什么。
-    ///
-    /// 这里只在原版算完高度之后补一行标签，不碰任何判定。
-    /// 银狼那三位（SELL 模式、标签表为空）会自然返回，不会多画。
-    /// </summary>
-    [HarmonyPriority(Priority.Normal)]
-    [HarmonyPatch(typeof(NegociationUIManager), "BuildInfoBlock", new Type[] { typeof(StoreClient) })]
-    internal static class ArcBuyerInterestRowPatch
-    {
-        private static void Postfix(StoreClient storeClient, ref float __result, NegotiationTabletFrame ___frame)
-        {
-            try
-            {
-                if (storeClient == null || ___frame == null || ___frame.infoHost == null) return;
-                if (!IsOneOfOurs(storeClient)) return;
-
-                List<string> labels = LabelsFor(storeClient);
-                if (labels.Count == 0) return;
-
-                List<TabletUI.TagSpec> tags = new List<TabletUI.TagSpec>(labels.Count);
-                for (int i = 0; i < labels.Count; i++)
-                    tags.Add(new TabletUI.TagSpec(labels[i],
-                                                  TabletStyle.TAG_INTEREST_BG,
-                                                  TabletStyle.TAG_INTEREST_TEXT));
-
-                __result += TabletUI.InfoRow(___frame, ___frame.infoHost, __result, "兴趣", tags) + 8f;
-            }
-            catch (Exception e) { ArcLog.Error("buyer interest row failed", e); }
-        }
-
-        /// <summary>只认本模组命名空间（arc_*）；原版来客一律不碰。</summary>
-        private static bool IsOneOfOurs(StoreClient c)
-        {
-            string id = c.identifier;
-            return !string.IsNullOrEmpty(id) && id.StartsWith("arc_", StringComparison.Ordinal);
-        }
-
-        private static List<string> LabelsFor(StoreClient c)
-        {
-            List<string> labels = new List<string>();
-
-            // 上层区游戏收藏者刻意清空了标签表（只认"正版"谓词），按身份补固定文案
-            if (c.identifier == ArcClients.IdUpperGameCollector)
-            {
-                labels.Add("正版游戏盘");
-                return labels;
-            }
-
-            List<string> raw = c.clientBuyingTagList;
-            if (raw == null) return labels;
-            for (int i = 0; i < raw.Count; i++)
-            {
-                string zh = LabelOfTag(raw[i]);
-                if (zh != null && !labels.Contains(zh)) labels.Add(zh);
-            }
-            return labels;
-        }
-
-        /// <summary>私有标签 → 玩家能读懂的品类词；不认识的一律返回 null（原版自己会画）。</summary>
-        private static string LabelOfTag(string tag)
-        {
-            if (tag == ArcDiscs.TagDisc) return "游戏盘";
-            if (tag == ArcHardware.TagGpu) return "显卡";
-            if (tag == ArcHardware.TagRam) return "内存";
-            if (tag == ArcHardware.TagConsole) return "整机";
-            if (tag == ArcHardware.TagHardware) return "硬件";
-            return null;
         }
     }
 }
