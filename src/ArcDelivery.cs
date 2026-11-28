@@ -116,39 +116,48 @@ namespace DeepSpaceArcade
                     return;
                 }
 
-                int done = Math.Max(0, Math.Min(ArcState.GetValue(ArcState.VarPendingPackDone, 0), manifest.Count));
-                int placedCount = 0;
-                int skippedCount = 0;
-                for (int i = done; i < manifest.Count; i++)
+                try
                 {
-                    string id = manifest[i];
-                    if (id.StartsWith(ArcMachines.PrefixBurnChip, StringComparison.Ordinal)
-                        && !ArcSupply.IsEligibleMirrorChip(id, day))
+                    int done = Math.Max(0, Math.Min(ArcState.GetValue(ArcState.VarPendingPackDone, 0), manifest.Count));
+                    int placedCount = 0;
+                    int skippedCount = 0;
+                    for (int i = done; i < manifest.Count; i++)
                     {
-                        ArcLog.Warn("silver wolf delivery skipped: mirror not eligible " + id);
-                        skippedCount++;
-                        continue;
+                        string id = manifest[i];
+                        if (id.StartsWith(ArcMachines.PrefixBurnChip, StringComparison.Ordinal)
+                            && !ArcSupply.IsEligibleMirrorChip(id, day))
+                        {
+                            ArcLog.Warn("silver wolf delivery skipped: mirror not eligible " + id);
+                            skippedCount++;
+                            continue;
+                        }
+
+                        // P1-4：货到付款改走 identifier 重载，原版先判 frontInvinvElement.CanTakeAnything()，
+                        // 柜台全满时直接返回 false 且不创建/销毁物品实例（避免传 GameItem 重载触发 TryAcceptAllOrDestroy 静默销毁）。
+                        bool placed = false;
+                        try { placed = store.TryAddDirectSellingItemToTable(id, isOwend: false); }
+                        catch (Exception itemEx) { ArcLog.Error("silver wolf delivery item failed: " + id, itemEx); }
+
+                        if (!placed)
+                        {
+                            ArcLog.Warn("silver wolf delivery item skipped (counter full or missing): " + id);
+                            skippedCount++;
+                            continue;
+                        }
+
+                        placedCount++;
+                        ArcState.SetValue(ArcState.VarPendingPackDone, i + 1);
                     }
 
-                    // P1-4：货到付款改走 identifier 重载，原版先判 frontInvinvElement.CanTakeAnything()，
-                    // 柜台全满时直接返回 false 且不创建/销毁物品实例（避免传 GameItem 重载触发 TryAcceptAllOrDestroy 静默销毁）。
-                    bool placed = store.TryAddDirectSellingItemToTable(id, isOwend: false);
-                    if (!placed)
-                    {
-                        ArcLog.Warn("silver wolf delivery item skipped (counter full or missing): " + id);
-                        skippedCount++;
-                        continue;
-                    }
-
-                    placedCount++;
-                    ArcState.SetValue(ArcState.VarPendingPackDone, i + 1);
+                    ArcLog.Info("silver wolf delivery completed: placed=" + placedCount + "/" + manifest.Count
+                                + (skippedCount > 0 ? (" skipped=" + skippedCount) : ""));
                 }
-
-                // 银狼已经到店交货，无论柜台杂物是否挡掉部分单件，都清掉待单状态：
-                // 货到付款没有预先扣钱，绝不把 7699 永久锁死在「配送中」。
-                ClearPendingPackState();
-                ArcLog.Info("silver wolf delivery completed: placed=" + placedCount + "/" + manifest.Count
-                            + (skippedCount > 0 ? (" skipped=" + skippedCount) : ""));
+                finally
+                {
+                    // 银狼已经到店交货：无论柜台杂物挡掉部分单件还是单件抛出异常，
+                    // 都必须在 finally 中无条件释放待单状态，绝不把 7699 永久锁死在「配送中」。
+                    ClearPendingPackState();
+                }
             }
             catch (Exception e) { ArcLog.Error("silver wolf delivery failed", e); }
         }

@@ -119,7 +119,28 @@ namespace DeepSpaceArcade
             "（忙音……线路尚未接通。）";
 
         internal const string PhoneCooldown =
-            "上一单还在路上呢，别一直按重播键啊。过两天再打吧。";
+            "线路刚跑过一趟，先歇两天吧，别一直按重播键啊。";
+
+        internal const string PhonePendingTomorrow =
+            "上一单已经排上了，明天开店第一位给你送过去，别急着催。";
+
+        internal const string PhonePendingAtDoor =
+            "人已经在你店门口排着队了，按铃叫下一位就能收货。要是真卡单了也可以先取消重下。";
+
+        internal const string PhonePendingDispatchedNow =
+            "刚才那单漏排了，我已经把送货排到你店门口下一位了，挂完按铃就能收货；要重选也能直接取消。";
+
+        internal const string PhonePendingNextOpen =
+            "这单已经排在下次开店第一位了，拉闸营业就能收货；要是老档卡住了也可以直接取消重下。";
+
+        internal const string PhoneOptPendingKeep = "[行，按原单收货]";
+        internal const string PhoneOptPendingCancel = "[取消这单，重置配送状态]";
+
+        internal const string PhonePendingKeepReply =
+            "行，留意门口吧，货到柜台直接结账。挂了。";
+
+        internal const string PhonePendingCancelReply =
+            "好了，旧单已经给你撤掉了，线路也清干净了。需要什么直接重拨 7699 就行。";
 
         internal const string PhoneGreeting =
             "银狼。线路加密过了，治安部听不见，缺什么直接说。";

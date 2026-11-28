@@ -7,17 +7,24 @@
 
 | | 版本 | DLL SHA-256 | 状态 |
 | --- | --- | --- | --- |
-| **最新开发版** | `build\latest`（47 源文件，0 Transpiler） | `D168F99D37451B6C613CB47F9317AEF2FDA3967007E2373C0EC9012B2FFA4128` | 0 警告 0 错误；`appraisal`(172) + `texts`(30) 全绿；**未真机复验** |
-| **最新零能力公开版** | `build\public`（`-PublicRelease`） | `BEF6E814B3520AFE3B444F6CD294C504D352E28E9F8BF19DD2955658ABAE6316` | 0 警告 0 错误；`ModScanner` `Refused: False` 空能力；conflict_scan ERROR=0；**游戏占用未装机、未真机复验** |
-| **最新已上线工坊包** | v0.2.5（r6，`3846263529`，2026-11-28） | `C1A746EF331492AEEF13BFC9202B6CBAF2290F2D4E707D298296611D34622689` | 零能力公开包（174 文件、`Public`）已上传更新至 Steam 创意工坊；**未真机复验** |
+| **最新开发版** | `build\latest`（49 源文件，0 Transpiler） | `8B53DF52E963F0C6D8A6EE73F3A62DCBC30D588E4131DD6ED137FF638FC9A99B` | 0 警告 0 错误；`appraisal`(172) + `texts`(33) 全绿；**未真机复验** |
+| **最新零能力公开版** | `build\public`（`-PublicRelease`） | `1EB4B0C58231A2C258C549E52EBE9F106E3A27F21C367BF9505FDFB9DC930D2A` | 0 警告 0 错误；`ModScanner` `Refused: False` 空能力；conflict_scan ERROR=0；**游戏占用本地 Mods 未装机、未真机复验** |
+| **最新已上线工坊包** | v0.2.8（r7，`3846263529`，2026-11-28） | `1EB4B0C58231A2C258C549E52EBE9F106E3A27F21C367BF9505FDFB9DC930D2A` | 零能力公开包（175 文件、`fileSize=5947323`、`Public`、`banned=False`）已上传更新至 Steam 创意工坊；**未真机复验** |
 
 宿主 `Assembly-CSharp.dll`：`725CB999D019DFF1FF31BED353C7F9BB8D81A7605A15DE1F80F5A3A6CF7B1D05`
 
-### 本轮改动（2026-11-28，`fix/arcade-confront-multi-defect` 修复多疑点翻新件/盗版盘质疑必败，尚未真机复验）
+### 本轮改动（2026-11-28，v0.2.8 合并发布：多疑点质疑修复 + 银狼 7699 卡配送根治 + 银狼立绘口型与眨眼，尚未真机复验）
 
+- **彻底根治银狼 7699 专线卡「配送中」（`src/ArcSilverWolf.cs`、`src/ArcDelivery.cs`、`src/ArcSilverWolfLines.cs`）**：
+  - 去除 `QueueFuturClient`（原版 `MORNING` 自动 `+1` 与双轨队列打架导致错日/压队尾）改为 `FlagPackPending + VarPendingPackDueDay` 单一事实源调度，次日开店 `OnGenerateCustomerLate` 优先 `AddNextClient` 排第一位；
+  - `ArcDelivery.DeliverPendingPack` 改为 `try / finally` 必释待单锁，单件异常/满柜绝不锁死 7699；
+  - 7699 待单通话改为分态交互：未到日明确提示明日第一位送达；已到/逾期且营业中未在队列时当场自动插队重派至下一位；所有待单态均提供「取消这单并重置配送状态」一键自救出口。
 - **修复多疑点翻新件 / 盗版光盘无法成功质疑与自检（`src/ArcInspect.cs`、`tests/appraisal/Program.cs`）**：
   - 根因：原版 `InspectionUIManager` 的 `toggle1..toggle5` 挂在同一 `ToggleGroup`（互斥单选，界面最多勾选 1 项），而 `ArcInspect.VerdictMask` 此前要求勾选与真实缺陷逐位全集相等（`p == t`），导致 2~4 处破绽的翻新硬件/盗版盘在单选模式下无论点中哪处真破绽均 100% 判错并扣声望（自检同样失败）；
   - 修复（方案 A，对齐原版 `InspectableHelper.IsConfrontCorrect`）：将 `VerdictMask` 改为子集真判——有破绽物品勾选非空且所选每一项均为合法真实破绽即通过（混选无破绽部位、越界或全不勾仍判错）；无破绽物品卖家对质恒失败、自检仅全不勾时通过；同时在 `SubmitConfront` 失败日志补打 `picked/truth/slots` 诊断字段，在 `tests/appraisal/Program.cs` 补齐 30 条单/多疑点、自检与 `ProbeItem` 回归断言（`appraisal` 142 → 172 全绿）。
+- **银狼 4 张基准立绘本地口型开合 + 眨眼（`Textures/anim_sw.png`、`src/ArcPortraitAnim*.cs`、`art/gen_portrait_anim.py`）**：
+  - 4×4 逻辑像素网格离线程序化合成，4 张原始基准立绘 PNG 零改动（`texts` SHA-256 黄金锁 33/33 全过）；零新增 Harmony Patch 目标；
+  - 首帧通过 `SetPixels32 + Apply(false, false)` 确保新建动态纹理在 D3D11 上 GPU 就绪后再走局部刷新，并新增去重绑定日志与兼容第三方瞬显/加速对话模组的双路说话判定。
 
 ### 历史改动（2026-11-28，v0.2.5 修复银狼配送 4 天不到漏洞，尚未真机复验）
 

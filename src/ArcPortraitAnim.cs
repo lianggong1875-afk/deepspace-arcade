@@ -22,6 +22,7 @@ namespace DeepSpaceArcade
         private static Dictionary<string, PortraitAnimSpec> _specs;
         private static readonly Dictionary<string, Texture2D> _atlasCache = new Dictionary<string, Texture2D>(StringComparer.Ordinal);
         private static readonly HashSet<string> _missingAtlases = new HashSet<string>(StringComparer.Ordinal);
+        private static readonly HashSet<string> _loggedBounds = new HashSet<string>(StringComparer.Ordinal);
 
         private static PortraitAnimSpec _activeSpec;
         private static Sprite _baseSprite;
@@ -75,6 +76,7 @@ namespace DeepSpaceArcade
             }
             _atlasCache.Clear();
             _missingAtlases.Clear();
+            _loggedBounds.Clear();
             ResetSpeechTracker();
         }
 
@@ -200,14 +202,21 @@ namespace DeepSpaceArcade
             _baseTex = baseTex;
             _boundRenderer = renderer;
 
-            // 整帧初始化为基准立绘
-            if (!BlitRect(baseTex, 0, 0, spec.BaseW, spec.BaseH, _displayTex, 0, 0, applyIfCpu: true))
+            // 先用基准立绘像素完整上传一次（确保新建 Texture2D 在 D3D11 已有 GPU 纹理后，后续 Graphics.CopyTexture 局部刷新稳定生效）
+            Color32[] basePixels = baseTex.GetPixels32(0);
+            if (basePixels == null || basePixels.Length != spec.BaseW * spec.BaseH)
                 return false;
+            _displayTex.SetPixels32(basePixels);
+            _displayTex.Apply(false, false);
 
             _hasRenderedFrame = false;
             _lastBlink = false;
             _lastMouth = -99;
             renderer.sprite = _displaySprite;
+            if (_loggedBounds.Add(spec.SpriteKey))
+                ArcLog.Info("portrait anim bound: " + spec.SpriteKey
+                            + " (gpu=" + CanUseGpuCopy(baseTex, atlas, _displayTex)
+                            + ", blink=" + spec.Blink.Valid + ")");
             return true;
         }
 
@@ -330,10 +339,9 @@ namespace DeepSpaceArcade
                 _sawTypewriterForLine = false;
                 _fallbackSpeakUntil = 0f;
 
-                // 当玩家关闭打字机特效时，typewriter.isShowingText 会瞬间变成 false；
-                // 为这条新台词启动自然兜底说话计时器，气泡关闭立刻停。
-                bool typewriterDisabled = EmporiumOption.Instance != null && !EmporiumOption.Instance.enableTypewriterEffect;
-                if (typewriterDisabled && !string.IsNullOrEmpty(curText))
+                // 始终为新台词预置兜底说话计时器；若打字机真的在逐字输出则立刻由 typewriter 接管并随打字结束闭口，
+                // 兼容玩家关闭打字机特效或使用第三方对话加速/瞬显模组。
+                if (!string.IsNullOrEmpty(curText))
                 {
                     int len = curText.Trim().Length;
                     if (len > 0)

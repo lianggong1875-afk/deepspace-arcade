@@ -660,15 +660,12 @@ namespace DeepSpaceArcade
                 if (!ArcState.Has(ArcState.FlagIntroDone))
                     return SingleLine(name, ArcSilverWolfLines.PhoneNotReady);
 
-                // 分支二：货还在路上。
-                //
-                // 判定必须把「待单标志」也算进来 —— `UseService()` 的冷却和 `sw_pack_pending`
-                // 是两套独立状态：次日的送货客已经排进队列、货还没交到玩家手上时，
-                // 冷却可能已经走完，电话簿那边就显示"就绪"了；
-                // 玩家拨进去看到的是完整订货菜单，点了某一包才被打回"上一单还没送到呢"。
-                // 真机表现就是「显示就绪，实际还在 CD，点了才拒绝」。
+                // 分支二：有待配送订单（sw_pack_pending）——绝不把玩家锁死在一句单行拒绝里：
+                //   · 尚未到送达日：说明明天开店第一位送达，同时允许取消重下；
+                //   · 已到或超过送达日且营业中未排在队列：当场立刻插到下一位，按铃就能收货；
+                //   · 任何状态均提供「取消这单并重置配送状态」出口，彻底根治老档或异常卡单。
                 if (ArcState.Has(ArcState.FlagPackPending))
-                    return SingleLine(name, ArcSilverWolfLines.PhoneCooldown);
+                    return BuildPendingOrderDialog(client);
 
                 if (client != null &&
                     (client.phoneState == StorePhoneClient.PhoneState.Cooldown || client.currentCooldown > 0))
@@ -839,17 +836,86 @@ namespace DeepSpaceArcade
                 PlayerStore store = ArcHost.Store;
                 if (store != null)
                 {
-                    // 原版 QueueFuturClient 在 MORNING 状态会自动把传入天数再 +1，早上提前下单传 0 才能保证次日达
-                    int delayDays = store.storeState == PlayerStore.StoreState.MORNING ? 0 : 1;
+                    // 单一事实源调度：不再往原版 futurStoreClientIdQueue 塞队尾客（原版在 MORNING 还会自动 +1，
+                    // 双轨并行容易错日或压队尾被早打烊清掉），统一由 OnGenerateCustomerLate 的
+                    // EnsurePendingDeliveryScheduled 按 VarPendingPackDueDay (day + 1) 直接排在开店第一位。
                     RemoveFromFutureQueue(store, ArcSilverWolfLines.ClientIdDelivery);
-                    store.QueueFuturClient(ArcSilverWolfLines.ClientIdDelivery, delayDays);
                 }
             }
-            catch (Exception e) { ArcLog.Error("silver wolf delivery queue failed", e); }
+            catch (Exception e) { ArcLog.Error("silver wolf delivery queue cleanup failed", e); }
 
             host.NextDialogue().SetText(name, ArcSilverWolfLines.PhoneConfirmOrder).SetEndAction(HangUp);
             ArcLog.Info("silver wolf phone order placed: #" + orderId + " " + pack
                         + " (" + manifest.Count + " item(s), dueDay=" + (day + 1) + ")");
+        }
+
+        private static Dialogue BuildPendingOrderDialog(StorePhoneClient client)
+        {
+            string name = ArcSilverWolfLines.DisplayName;
+            int today = ArcHost.Day(0);
+            int dueDay = ArcState.GetValue(ArcState.VarPendingPackDueDay, 0);
+            PlayerStore store = ArcHost.Store;
+
+            string prompt;
+            if (dueDay > 0 && today > 0 && today < dueDay)
+            {
+                prompt = ArcSilverWolfLines.PhonePendingTomorrow;
+            }
+            else if (store != null && store.storeState == PlayerStore.StoreState.OPEN && store.storeClientManager != null)
+            {
+                bool queued = IsAtCounter(ArcSilverWolfLines.ClientIdDelivery)
+                           || IsInStack(store.storeClientManager, ArcSilverWolfLines.ClientIdDelivery);
+                if (!queued)
+                {
+                    EnsurePendingDeliveryScheduled(store.storeClientManager, today);
+                    prompt = ArcSilverWolfLines.PhonePendingDispatchedNow;
+                }
+                else
+                {
+                    prompt = ArcSilverWolfLines.PhonePendingAtDoor;
+                }
+            }
+            else
+            {
+                prompt = ArcSilverWolfLines.PhonePendingNextOpen;
+            }
+
+            Dialogue hub = new Dialogue().SetText(name, prompt);
+
+            Dialogue keep = new Dialogue().SetText("PLAYER", ArcSilverWolfLines.PhoneOptPendingKeep);
+            keep.NextDialogue().SetText(name, ArcSilverWolfLines.PhonePendingKeepReply).SetEndAction(HangUp);
+            hub.AddChoice(DirectoryMaster.Item("$"), "no choice", "", keep, (Action)null);
+
+            Dialogue cancel = new Dialogue().SetText("PLAYER", ArcSilverWolfLines.PhoneOptPendingCancel);
+            cancel.NextDialogue().SetText(name, ArcSilverWolfLines.PhonePendingCancelReply).SetEndAction(HangUp);
+            hub.AddChoice(DirectoryMaster.Item("$"), "no choice", "", cancel, (Action)(() =>
+            {
+                try { CancelPendingOrder(client); }
+                catch (Exception e) { ArcLog.Error("silver wolf cancel pending order failed", e); }
+            }));
+
+            return hub;
+        }
+
+        private static void CancelPendingOrder(StorePhoneClient client)
+        {
+            ArcDelivery.ClearPendingPackState();
+            PlayerStore store = ArcHost.Store;
+            if (store != null)
+            {
+                RemoveFromFutureQueue(store, ArcSilverWolfLines.ClientIdDelivery);
+                if (store.storeClientManager != null && store.storeClientManager.clientStack != null)
+                {
+                    store.storeClientManager.clientStack.RemoveAll(
+                        c => c != null && c.identifier == ArcSilverWolfLines.ClientIdDelivery);
+                }
+            }
+            if (client != null)
+            {
+                client.currentCooldown = 0;
+                client.phoneState = StorePhoneClient.PhoneState.Regular;
+            }
+            ArcLog.Info("silver wolf pending order cancelled & reset via 7699");
         }
 
         private static Dialogue SingleLine(string name, string line)
