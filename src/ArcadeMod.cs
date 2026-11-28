@@ -70,6 +70,7 @@ namespace DeepSpaceArcade
                 }
             });
             _registered = false;
+            Release("ArcTypes.InterestTypes", ArcTypes.UnregisterInterestTypes);
             Release("ArcDiscs", ArcDiscs.Unregister);
             Release("ArcHardware", ArcHardware.Unregister);
             Release("ArcShowcase", ArcShowcase.Unregister);
@@ -141,6 +142,9 @@ namespace DeepSpaceArcade
             }
 
             if (_registered) return;
+            // 私有兴趣标签先登记进原版 UI 白名单（TypeHelper.ALL_TYPES_LIST 只做渲染过滤、不参与判定），
+            // 否则交易面板的「兴趣」行画不出来；配对的显示名/配色由 ArcTypeDisplayNamePatch 接管。
+            ArcTypes.RegisterInterestTypes();
             ArcDiscs.Register();
             ArcHardware.Register();
             // 展柜派单记忆必须按「玩家世界」隔离：挂上载入 / 新游戏 hook 重置，

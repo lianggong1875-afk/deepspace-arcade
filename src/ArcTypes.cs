@@ -1,5 +1,7 @@
 using System;
 using System.Collections.Generic;
+using HarmonyLib;
+using UnityEngine;
 
 namespace DeepSpaceArcade
 {
@@ -100,6 +102,99 @@ namespace DeepSpaceArcade
                 if (ok) ArcLog.Info("item type OK: " + t + " -> [" + label + "]");
                 else ArcLog.Error("item type BROKEN: " + t + " -> '" + label + "' (must not be used)");
             }
+        }
+
+        // ================================================================ 兴趣标签（买家面板用）
+        /// <summary>
+        /// 本模组买家的「兴趣标签」→ 中文品类名。
+        ///
+        /// 这些是物品上的私有 tag（不是 GameItemType），原版 `TypeHelper.ALL_TYPES_LIST`
+        /// 不认识它们，所以 `NegociationUIManager.BuildInfoBlock` 的「兴趣」行原本一行都画不出来。
+        ///
+        /// 做法照抄工坊实证模组 `3829298269 DeepSpaceIceCity`（见经验库 03-原版接口速查.md:1059）：
+        ///   1. 把私有标签登记进 `ALL_TYPES_LIST`（它只有 2 个使用点、都在 BuildInfoBlock 做渲染白名单，**不参与任何判定**）；
+        ///   2. 同时接管 `TypeHelper.GetTypeDisplayName` / `GetTypeColor` 补上名字与配色，
+        ///      否则渲染时会去查 `type_game_disc_tag` 词条 → 查不到就爆蓝字 `[Translation Error]`。
+        /// 两个 Postfix 都先比长度再比前缀，非本模组标签**零分配**直接放行。
+        /// </summary>
+        private static readonly Dictionary<string, string> InterestLabels =
+            new Dictionary<string, string>(StringComparer.Ordinal)
+        {
+            { "GAME_DISC_TAG", "游戏光盘" },
+            { "GAME_HARDWARE_TAG", "游戏硬件" },
+            { "GAME_GPU_TAG", "显卡" },
+            { "GAME_RAM_TAG", "光栈内存" },
+            { "GAME_CONSOLE_TAG", "游戏终端" },
+        };
+
+        /// <summary>兴趣标签的统一配色（与原版 TAG_INTEREST_TEXT 同色系）。</summary>
+        internal static readonly Color InterestColor = new Color(0.612f, 0.859f, 0.451f);
+
+        internal static bool TryInterestLabel(string typeConst, out string label)
+        {
+            if (string.IsNullOrEmpty(typeConst)) { label = null; return false; }
+            return InterestLabels.TryGetValue(typeConst, out label);
+        }
+
+        /// <summary>登记进原版 UI 白名单并核实（幂等）。</summary>
+        internal static void RegisterInterestTypes()
+        {
+            try
+            {
+                int added = 0;
+                foreach (KeyValuePair<string, string> kv in InterestLabels)
+                {
+                    if (TypeHelper.ALL_TYPES_LIST.Contains(kv.Key)) continue;
+                    TypeHelper.ALL_TYPES_LIST.Add(kv.Key);
+                    added++;
+                }
+                ArcLog.Info("interest types registered: " + InterestLabels.Count + " (" + added + " newly added)");
+            }
+            catch (Exception e) { ArcLog.Error("register interest types failed", e); }
+        }
+
+        /// <summary>从原版 UI 白名单撤回，热重载/停用后不留残余。</summary>
+        internal static void UnregisterInterestTypes()
+        {
+            try
+            {
+                foreach (KeyValuePair<string, string> kv in InterestLabels)
+                    TypeHelper.ALL_TYPES_LIST.Remove(kv.Key);
+            }
+            catch (Exception e) { ArcLog.Error("unregister interest types failed", e); }
+        }
+    }
+
+    /// <summary>
+    /// 本模组私有兴趣标签的显示名。只认 `GAME_` 前缀且必须命中白名单字典；
+    /// 长度先比、再比前缀，原版类型走的是纯零分配早退路径（每个物品类型显示都会过这里）。
+    /// </summary>
+    [HarmonyPriority(Priority.Low)]
+    [HarmonyAfter("Lune.ProbablyExtendFramework")]
+    [HarmonyPatch(typeof(TypeHelper), "GetTypeDisplayName", new Type[] { typeof(string) })]
+    internal static class ArcTypeDisplayNamePatch
+    {
+        private static void Postfix(string typeConst, ref string __result)
+        {
+            if (typeConst == null || typeConst.Length < 5) return;
+            if (!typeConst.StartsWith("GAME_", StringComparison.Ordinal)) return;
+            string zh;
+            if (ArcTypes.TryInterestLabel(typeConst, out zh) && !string.IsNullOrEmpty(zh)) __result = zh;
+        }
+    }
+
+    /// <summary>同上，给兴趣标签配色（经验库实测：只挂显示名不挂颜色会有一半渲染路径仍是默认色）。</summary>
+    [HarmonyPriority(Priority.Low)]
+    [HarmonyAfter("Lune.ProbablyExtendFramework")]
+    [HarmonyPatch(typeof(TypeHelper), "GetTypeColor", new Type[] { typeof(string) })]
+    internal static class ArcTypeColorPatch
+    {
+        private static void Postfix(string typeConst, ref Color __result)
+        {
+            if (typeConst == null || typeConst.Length < 5) return;
+            if (!typeConst.StartsWith("GAME_", StringComparison.Ordinal)) return;
+            string zh;
+            if (ArcTypes.TryInterestLabel(typeConst, out zh)) __result = ArcTypes.InterestColor;
         }
     }
 }
