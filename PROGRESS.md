@@ -7,13 +7,26 @@
 
 | | 版本 | DLL SHA-256 | 状态 |
 | --- | --- | --- | --- |
-| **最新开发版** | `build\latest`（49 源文件，0 Transpiler） | `786AAB2AF21977C6FA321403B2442581119C5EE41DEE453AB94FE9F394BE9862` | 0 警告 0 错误；`appraisal`(172) + `texts`(33) 全绿；**未真机复验** |
-| **最新零能力公开版** | `build\public`（`-PublicRelease`） | `B0335CD1A3834F86B6CF3A8F13F9ADC61545B5D39951C526F694D2ACB776B4BB` | 0 警告 0 错误；`ModScanner` `Refused: False` 空能力；conflict_scan ERROR=0；**游戏占用本地 Mods 未装机、未真机复验** |
-| **最新已上线工坊包** | v0.2.9（r8，`3846263529`，2026-11-28） | `B0335CD1A3834F86B6CF3A8F13F9ADC61545B5D39951C526F694D2ACB776B4BB` | 零能力公开包（175 文件、`fileSize=5948859`、`Public`、`banned=False`）已上传更新至 Steam 创意工坊；**未真机复验** |
+| **最新开发版** | `build\latest`（49 源文件，0 Transpiler） | `4AC02A69A3D417C9D2F8B004042B6E41DD2560AEBC14B171F60FD69DE30F939B` | 0 警告 0 错误；`appraisal`(172) + `texts`(33) 全绿 |
+| **最新零能力公开版** | `build\public`（`-PublicRelease`） | `C668F4D8AABEB2B23955984B1D38DCB1F2407513B108EFE002C1D660ED8B80E2` | 0 警告 0 错误；`ModScanner` `Refused: False` 空能力；conflict_scan ERROR=0；已装机并真机 Slot 1 换场景复验 |
+| **最新已上线工坊包** | v0.2.10（r9，`3846263529`，2026-11-30） | `C668F4D8AABEB2B23955984B1D38DCB1F2407513B108EFE002C1D660ED8B80E2` | 零能力公开包（175 文件、`fileSize=5951420`、`Public`、`banned=False`）已上传更新至 Steam 创意工坊；真机 Slot 1 换场景重进档灯牌工厂与生成全绿 |
 
 宿主 `Assembly-CSharp.dll`：`725CB999D019DFF1FF31BED353C7F9BB8D81A7605A15DE1F80F5A3A6CF7B1D05`
 
-### 本轮改动（2026-11-28，v0.2.9：口型节奏 / 情报贩子收尾 / 买家兴趣行 / 收藏者识破，尚未真机复验）
+### 本轮改动（2026-11-30，v0.2.10：Proper Signboards × F5/F7 回档灯牌兼容性根治 + 49 文件全面审查加固，已发工坊 r9）
+
+- **根治挂顶灯牌在 F5 存档 → 外出 → F7 回档后掉落报「缺少来源模组」（`src/ArcRegistry.cs`、`src/ArcSigns.cs`）**：
+  - **灯牌走回原版正门**：`ArcSigns.OnPlaceInventorItems` 由裸调工厂 `ArcRegistry.Build(...)`（跳过 `Directory.Create`，导致博士卖出的灯牌 `identifier == null` / `uniqueId == 0`）改为原版 `DirectoryMaster.Item(id, false)`；去除冗余二次 `SetSpriteAndShapeFromMod`，显式 2×2 占格。
+  - **旧档坏灯牌无损自愈**：`ArcDecodeNodesMigrationPatch` 在 `SaveManager.DecodeNodes` Prefix 中自动识别 `identifier` 为空且贴图归属本模组 `arc_sign_game` / `arc_sign_hardware` 的历史灯牌并补回真实 ID。
+  - **修复 `ArcRegistry` 重进场景自毁与假空跳表**：`ResolveRegisteredModDirectory()` / `Add()` / `ReRegister()` 全程改用 `ReferenceEquals` 防 Unity fake-null（修复第 113/214 行漏判导致跳过已销毁 `dir1`、以及向黑洞 `dir2` 调 `Add()` 触发 `DirectoryMaster.Remove` 自删真目录的问题）；`ProbeIds` 与 `AddTo` 兜底列表补全 `ArcSigns`。
+  - **Proper Signboards 挂顶吸客兼容**：`ArcSignShowcasePredictionPatch` 改用原版 `ShowcaseHelper.GetShowCaseContainItemCount(...) > 0`，灯牌挂顶后仍正常吸引电玩/硬件卖家。
+- **全面审查修复 4 处 P0 + 6 处 P1 + P2 规范加固**：
+  - **展柜估值兼容（`src/ArcShowcase.cs`）**：`ArcShowcaseTotalValuePatch` 从 `Prefix return false` 降级为 **Postfix** 净值扣减，不再截胡 Proper Signboards Transpiler；`NarrowShowcaseClients` 不再清空 `clientBuyingTagList` 也不再覆写上层收藏者 `willAcceptItem`，恢复交易面板「兴趣」行与盗版当场拆穿链；`PublishedIndex` 改读 `AllTitles()` 并在 `RegisterExtraTitle` 失效缓存。
+  - **卸载零蓝字与生命周期闭环（`src/ArcSilverWolf.cs`、`src/ArcMarket.cs`、`src/ArcadeMod.cs`、`src/ArcClients.cs`）**：补齐 `ArcSilverWolf.Unregister()` 并接入 `ShutdownAll`；`SaveGame` 事务补重入深度计数 `_depth` 并增加 `PhoneClientDict[7699]` 与 `futurStoreClientIdQueue`/`DayQueue`（`arc_*` 成对项）ES3 写盘剥离；`OnGameLoaded` 清理 `ArcNewspaperArt.Clear()`；`ArcClients.Unregister` 同步从 `StoreClientList.generalPool.entries` 摘除条目防权重翻倍。
+  - **功能与边界修复**：`ArcLabeler.Apply` 补 `!f.IsExposed()` 修复已曝光件无法重贴回正品；`ArcMachines` 刻录机读档后恢复只认已锁空白盘（`onlyLocked: true`）且坏机兜底扫输入格解锁防永锁；`ArcPerks.Give` / `ArcSilverWolf.Give` 修复 `EmporiumEntry.Instance == null` 空引用；合并 `TypeHelper.GetTypeDisplayName` 双补丁至 `ArcTypes` 单一 Postfix；补齐 6 处显式 `new Type[0]` 与全部补丁边界 `try/catch`；`ArcPiracy`「不缴纳」图标改 `"no"`；`ArcPortrait` 改用 `ArcAssets.Own()`。
+- **真机已验（Slot 1 day 13）**：首次进档 → 退回主菜单卸载场景 → 二次重进 Slot 1，两块灯牌工厂均在册、现场生成零警告、`Player.log` 零 ERROR/WARN。（注：本机未装第三方工坊版 Proper Signboards / F5ForceSave，已通过原版换场景重进档完整验证同源链路。）
+
+### 历史改动（2026-11-28，v0.2.9：口型节奏 / 情报贩子收尾 / 买家兴趣行 / 收藏者识破）
 
 - **口型节奏降到人的说话频率（`src/ArcPortraitAnim.cs`）**：步进由 `0.085~0.115s`（9~12 Hz，真机表现为抽搐/连珠炮）改为 `0.16~0.24s`（4~6 Hz）；帧序列由 `1,2,3,2,1,0,2,3,1,2` 改为 `1,0,2,0,3,0,1,2,0,0`，其中一半是闭口，形成「说几个字—停一下」的自然停顿。
 - **修复情报贩子说完情报卡在柜台不离开（`src/ArcIntel.cs`）**：
