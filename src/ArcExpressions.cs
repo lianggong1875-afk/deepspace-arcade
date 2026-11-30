@@ -493,7 +493,7 @@ namespace DeepSpaceArcade
     /// <summary>被枪指着 → 害怕（只换表情，台词交给原版拔枪反应）。</summary>
     [HarmonyPriority(Priority.High)]
     [HarmonyBefore("mod.freya_cornell")]
-    [HarmonyPatch(typeof(StoreUIManager), "EnterShootingMode")]
+    [HarmonyPatch(typeof(StoreUIManager), "EnterShootingMode", new Type[0])]
     internal static class ArcEnterShootingPatch
     {
         private static void Postfix()
@@ -509,7 +509,7 @@ namespace DeepSpaceArcade
     /// </summary>
     [HarmonyPriority(Priority.High)]
     [HarmonyBefore("mod.freya_cornell")]
-    [HarmonyPatch(typeof(StoreUIManager), "ExitShootingMode")]
+    [HarmonyPatch(typeof(StoreUIManager), "ExitShootingMode", new Type[0])]
     internal static class ArcExitShootingPatch
     {
         private static void Postfix()
@@ -525,7 +525,7 @@ namespace DeepSpaceArcade
     /// <summary>开枪当帧记下"被打死的那位"，防止尸体在 1 秒后的离开台词里开口。</summary>
     [HarmonyPriority(Priority.High)]
     [HarmonyBefore("mod.freya_cornell")]
-    [HarmonyPatch(typeof(StoreUIManager), "Shoot")]
+    [HarmonyPatch(typeof(StoreUIManager), "Shoot", new Type[0])]
     internal static class ArcShootPatch
     {
         // __runOriginal：别的模组的 Prefix 拦下开枪时（例如群友模组"芙蕾雅在柜台就不让开枪"），

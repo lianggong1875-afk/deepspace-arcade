@@ -697,8 +697,17 @@ namespace DeepSpaceArcade
             internal bool Committed;
         }
 
+        // 重入深度计数：InitialSave() 内部调用 SaveGame()，防止内层 Prefix 覆写外层已摘除的电话/队列备份
+        private static int _depth;
+
         private static void Prefix(out MarketTx __state)
         {
+            _depth++;
+            if (_depth > 1)
+            {
+                __state = null;
+                return;
+            }
             __state = new MarketTx();
             try
             {
@@ -707,6 +716,9 @@ namespace DeepSpaceArcade
                     __state.HadKey = store.itemDisplayNameCache.TryGetValue(ArcMarket.StateKey, out __state.OldValue);
             }
             catch (Exception e) { ArcLog.Error("market SaveGame tx backup failed", e); }
+
+            try { ArcSilverWolf.DetachForSave(); }
+            catch (Exception e) { ArcLog.Error("silver wolf SaveGame detach failed", e); }
         }
 
         private static void Postfix(bool __runOriginal, MarketTx __state)
@@ -716,7 +728,10 @@ namespace DeepSpaceArcade
 
         private static Exception Finalizer(Exception __exception, MarketTx __state)
         {
-            if (__state != null && (!__state.Committed || __exception != null))
+            if (_depth > 0) _depth--;
+            if (_depth > 0 || __state == null) return __exception;
+
+            if (!__state.Committed || __exception != null)
             {
                 try
                 {
@@ -730,6 +745,10 @@ namespace DeepSpaceArcade
                 }
                 catch (Exception e) { ArcLog.Error("market SaveGame tx rollback failed", e); }
             }
+
+            try { ArcSilverWolf.RestoreAfterSave(); }
+            catch (Exception e) { ArcLog.Error("silver wolf SaveGame restore failed", e); }
+
             return __exception;
         }
     }

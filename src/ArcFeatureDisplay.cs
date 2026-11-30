@@ -75,7 +75,7 @@ namespace DeepSpaceArcade
         }
     }
 
-    [HarmonyPatch(typeof(ItemFeature), "GetPublicDisplay")]
+    [HarmonyPatch(typeof(ItemFeature), "GetPublicDisplay", new Type[0])]
     internal static class ArcFeatureDisplayPublicPatch
     {
         private static void Postfix(ItemFeature __instance, ref string __result)
@@ -85,7 +85,7 @@ namespace DeepSpaceArcade
         }
     }
 
-    [HarmonyPatch(typeof(ItemFeature), "GetExposedString")]
+    [HarmonyPatch(typeof(ItemFeature), "GetExposedString", new Type[0])]
     internal static class ArcFeatureDisplayExposedPatch
     {
         private static void Postfix(ItemFeature __instance, ref string __result)

@@ -45,7 +45,7 @@ namespace DeepSpaceArcade
     /// 在 `ItemFeature.CreateCustomerConfrontDialog()` 的返回处补两条分支。
     /// 原版永远返回非 null（有兜底），所以这里只替换“我们的两类”，别的一个字不改。
     /// </summary>
-    [HarmonyPatch(typeof(ItemFeature), "CreateCustomerConfrontDialog")]
+    [HarmonyPatch(typeof(ItemFeature), "CreateCustomerConfrontDialog", new Type[0])]
     internal static class ArcClientExposeDialogPatch
     {
         private static void Postfix(ItemFeature __instance, ref Dialogue __result)

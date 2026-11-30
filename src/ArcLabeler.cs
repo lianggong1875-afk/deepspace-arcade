@@ -186,8 +186,8 @@ namespace DeepSpaceArcade
 
             ItemCondition next = Resolve(target, f, identifier);
             if (next == null) return false;
-            // no-op 判据只看印刷层 fakeCondition，避免已曝光时误擦或漏改
-            if (f.fakeCondition != null && f.fakeCondition.identifier == next.identifier) return false;
+            // 未曝光时仅当印刷层已是目标值才跳过；已曝光件必须允许重贴回同款印刷层并清掉曝光态
+            if (!f.IsExposed() && f.fakeCondition != null && f.fakeCondition.identifier == next.identifier) return false;
 
             f.fakeCondition = next;
             f.SetExposed(false);

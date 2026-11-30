@@ -384,7 +384,7 @@ namespace DeepSpaceArcade
                     }
                 });
             }
-            root.AddChoice(DirectoryMaster.Item("yes"), OptionRefuse, "", refuseNode, null);
+            root.AddChoice(DirectoryMaster.Item("no"), OptionRefuse, "", refuseNode, null);
 
             c.CompleteClientCreation(true);
             return c;
@@ -470,20 +470,32 @@ namespace DeepSpaceArcade
     [HarmonyPatch(typeof(PlayerStore), "ExecuteGameOver", new Type[] { typeof(string) })]
     internal static class ArcPiracyGameOverPatch
     {
-        private static void Prefix() => ArcPiracy.NoteVanillaGameOver();
+        private static void Prefix()
+        {
+            try { ArcPiracy.NoteVanillaGameOver(); }
+            catch (Exception e) { ArcLog.Error("piracy ExecuteGameOver prefix failed", e); }
+        }
     }
 
     [HarmonyPriority(Priority.Normal)]
     [HarmonyPatch(typeof(StoreClientDialogList), "SecurityDialogInspectionArrest", new Type[0])]
     internal static class ArcPiracyArrestPatch
     {
-        private static void Prefix() => ArcPiracy.ObserveVanillaArrest();
+        private static void Prefix()
+        {
+            try { ArcPiracy.ObserveVanillaArrest(); }
+            catch (Exception e) { ArcLog.Error("piracy SecurityDialogInspectionArrest prefix failed", e); }
+        }
     }
 
     [HarmonyPriority(Priority.Normal)]
     [HarmonyPatch(typeof(StoreClientDialogList), "SecurityDialogInspectionGrace", new Type[0])]
     internal static class ArcPiracyGracePatch
     {
-        private static void Prefix() => ArcPiracy.ObserveVanillaArrest();
+        private static void Prefix()
+        {
+            try { ArcPiracy.ObserveVanillaArrest(); }
+            catch (Exception e) { ArcLog.Error("piracy SecurityDialogInspectionGrace prefix failed", e); }
+        }
     }
 }

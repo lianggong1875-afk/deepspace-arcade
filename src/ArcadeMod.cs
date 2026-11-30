@@ -82,6 +82,7 @@ namespace DeepSpaceArcade
             Release("ArcMarket", ArcMarket.Unregister);
             Release("ArcPerks", ArcPerks.Unregister);
             Release("ArcClients", ArcClients.Unregister);
+            Release("ArcSilverWolf", ArcSilverWolf.Unregister);
             Release("ArcPiracy", ArcPiracy.Unregister);
             Release("ArcInterop", ArcInterop.Unregister);
             Release("ArcRegistry", ArcRegistry.Shutdown);
@@ -187,6 +188,7 @@ namespace DeepSpaceArcade
                 ArcPortraitAnim.ResetSessionState();
                 ArcExpressions.ResetSessionState();
                 ArcLabeler.ResetSessionState();
+                ArcNewspaperArt.Clear();
                 ArcInspect.Hide();
 
                 // 统一由 ArcRegistry 一次性同步全部已登记模块到活体目录（消除 6 处重复样板）

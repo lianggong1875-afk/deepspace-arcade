@@ -264,10 +264,10 @@ namespace DeepSpaceArcade
                         // 在制作业不是「有效开工」：不判启动故障。
                         ArcRepair.LeaveReadyWindow(machineItem);
                         // 读档后 _lockedBlank 是空的（内存态），但格子里的盘仍是锁定状态：
-                        // 必须优先认出真正被 LockItem 锁住的那一张，否则 >=2 张空白盘时会错绑并永久锁死原盘。
+                        // 必须只认真正被 LockItem 锁住的那一张（onlyLocked: true），绝不错抓其他未锁空白盘。
                         if (!_lockedBlank.ContainsKey(machineItem))
                         {
-                            GameItem recovering = FindBlankToUse(inputGrid, preferLocked: true);
+                            GameItem recovering = FindBlankToUse(inputGrid, preferLocked: true, onlyLocked: true);
                             if (recovering != null) _lockedBlank[machineItem] = recovering;
                         }
                         // 旧在制作业：每 tick 在扣电/推进/产出之前先核「同作业 + 真插槽 + 完整配方」。
@@ -291,8 +291,8 @@ namespace DeepSpaceArcade
                     else
                     {
                         // 既不是 READY 也不是 WORKING（坏机 / 未知状态）：同样不算有效开工。
-                        // 把锁着的空白盘解回来，别让它在格子里永远动不了。
-                        ReleaseBlank(machineItem, false);
+                        // 把锁着的空白盘解回来（读档后 _lockedBlank 为空时扫描 inputGrid 兜底解锁），别让它在格子里永远动不了。
+                        ReleaseBlank(machineItem, false, inputGrid);
                         ArcRepair.LeaveReadyWindow(machineItem);
                     }
                 }
@@ -316,7 +316,7 @@ namespace DeepSpaceArcade
         /// </summary>
         private static readonly Dictionary<GameItem, GameItem> _lockedBlank = new Dictionary<GameItem, GameItem>();
 
-        private static GameItem FindBlankToUse(GameGridInventory inputGrid, bool preferLocked = false)
+        private static GameItem FindBlankToUse(GameGridInventory inputGrid, bool preferLocked = false, bool onlyLocked = false)
         {
             if (inputGrid == null || inputGrid.childItems == null) return null;
             GameItem firstFallback = null;
@@ -328,7 +328,7 @@ namespace DeepSpaceArcade
                 if (preferLocked)
                 {
                     if (locked) return it;
-                    if (firstFallback == null) firstFallback = it;
+                    if (!onlyLocked && firstFallback == null) firstFallback = it;
                 }
                 else
                 {
@@ -350,12 +350,19 @@ namespace DeepSpaceArcade
         }
 
         /// <summary>解锁并交还被锁的空白盘。destroy=true 用于正常出盘，false 用于作业中止保留盘。</summary>
-        private static void ReleaseBlank(GameItem machine, bool destroy)
+        private static void ReleaseBlank(GameItem machine, bool destroy, GameGridInventory fallbackInputGrid = null)
         {
             if (machine == null) return;
             GameItem blank;
-            if (!_lockedBlank.TryGetValue(machine, out blank)) return;
-            _lockedBlank.Remove(machine);
+            if (_lockedBlank.TryGetValue(machine, out blank))
+            {
+                _lockedBlank.Remove(machine);
+            }
+            else if (fallbackInputGrid != null)
+            {
+                // 读档后内存表已清空：兜底扫描输入格里仍带 LOCKED_TAG 的空白盘，防止坏机永锁盘
+                blank = FindBlankToUse(fallbackInputGrid, preferLocked: true, onlyLocked: true);
+            }
             if (blank == null) return;
             GeneralHelper.UnlockItem(blank);
             if (!destroy) return;

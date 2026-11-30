@@ -215,9 +215,15 @@ namespace DeepSpaceArcade
                     GameItem item = DirectoryMaster.Item(id);
                     if (item == null) { ArcLog.Warn("perk item missing: " + id); continue; }
                     if (EmporiumEntry.Instance != null && EmporiumEntry.Instance.invElement != null)
+                    {
                         GraphUtils.EmporiumTryAdd(EmporiumEntry.Instance.invElement, item);
+                    }
                     else
-                        GraphUtils.EmporiumTryAdd(item);
+                    {
+                        ArcLog.Warn("perk give skipped (EmporiumEntry not ready): " + id);
+                        item.Destroy();
+                        continue;
+                    }
                     last = item;
                 }
                 catch (Exception e) { ArcLog.Error("perk give failed: " + id, e); }

@@ -78,6 +78,90 @@ namespace DeepSpaceArcade
             catch (Exception e) { ArcLog.Error("silver wolf hook failed", e); }
         }
 
+        internal static void Unregister()
+        {
+            if (_hooked)
+            {
+                ModHook.OnGameLoadedNormal -= OnGameLoaded;
+                ModHook.OnGenerateCustomerLate -= OnGenerateCustomerLate;
+                _hooked = false;
+            }
+            try
+            {
+                if (StoreClientListDict.storeClientDict != null)
+                {
+                    StoreClientListDict.storeClientDict.Remove(ArcSilverWolfLines.ClientIdIntro);
+                    StoreClientListDict.storeClientDict.Remove(ArcSilverWolfLines.ClientIdSupply);
+                    StoreClientListDict.storeClientDict.Remove(ArcSilverWolfLines.ClientIdDelivery);
+                }
+                if (PhoneClientList.DialogFuncs != null)
+                {
+                    PhoneClientList.DialogFuncs.Remove(ArcSilverWolfLines.PhoneDialogFuncId);
+                }
+            }
+            catch (Exception e) { ArcLog.Error("silver wolf unregister failed", e); }
+        }
+
+        // ---- ES3 写盘剥离（卸载零蓝字：摘除 PhoneClientDict[7699] 与 futurStoreClientIdQueue/DayQueue 中的 arc_* 成对项） ----
+        private static StorePhoneClient _detachedPhone;
+        private static readonly List<KeyValuePair<string, int>> _detachedFutureQueue = new List<KeyValuePair<string, int>>();
+
+        internal static void DetachForSave()
+        {
+            _detachedPhone = null;
+            _detachedFutureQueue.Clear();
+            PlayerStore store = ArcHost.Store;
+            if (store == null) return;
+
+            if (store.PhoneClientDict != null && store.PhoneClientDict.TryGetValue(ArcSilverWolfLines.PhoneNumber, out StorePhoneClient phone))
+            {
+                _detachedPhone = phone;
+                store.PhoneClientDict.Remove(ArcSilverWolfLines.PhoneNumber);
+            }
+
+            if (store.futurStoreClientIdQueue != null && store.futurStoreClientDayQueue != null)
+            {
+                List<string> ids = store.futurStoreClientIdQueue;
+                List<int> days = store.futurStoreClientDayQueue;
+                for (int i = ids.Count - 1; i >= 0; i--)
+                {
+                    string id = ids[i];
+                    if (id != null && id.StartsWith("arc_", StringComparison.Ordinal))
+                    {
+                        int dayVal = i < days.Count ? days[i] : 0;
+                        _detachedFutureQueue.Add(new KeyValuePair<string, int>(id, dayVal));
+                        ids.RemoveAt(i);
+                        if (i < days.Count) days.RemoveAt(i);
+                    }
+                }
+            }
+        }
+
+        internal static void RestoreAfterSave()
+        {
+            PlayerStore store = ArcHost.Store;
+            if (store != null)
+            {
+                if (_detachedPhone != null && store.PhoneClientDict != null)
+                {
+                    store.PhoneClientDict[ArcSilverWolfLines.PhoneNumber] = _detachedPhone;
+                }
+                if (_detachedFutureQueue.Count > 0 && store.futurStoreClientIdQueue != null && store.futurStoreClientDayQueue != null)
+                {
+                    List<string> ids = store.futurStoreClientIdQueue;
+                    List<int> days = store.futurStoreClientDayQueue;
+                    for (int i = _detachedFutureQueue.Count - 1; i >= 0; i--)
+                    {
+                        KeyValuePair<string, int> kv = _detachedFutureQueue[i];
+                        ids.Add(kv.Key);
+                        days.Add(kv.Value);
+                    }
+                }
+            }
+            _detachedPhone = null;
+            _detachedFutureQueue.Clear();
+        }
+
         /// <summary>读档后：名片自愈 + 待配送订单救活 + 老存档补排首次登门。</summary>
         private static void OnGameLoaded()
         {
@@ -981,6 +1065,12 @@ namespace DeepSpaceArcade
                 bool placed;
                 if (owned)
                 {
+                    if (EmporiumEntry.Instance == null || EmporiumEntry.Instance.frontInvinvElement == null)
+                    {
+                        ArcLog.Warn("silver wolf gift skipped (EmporiumEntry not ready): " + identifier);
+                        item.Destroy();
+                        return false;
+                    }
                     GraphUtils.EmporiumTryAdd(EmporiumEntry.Instance.frontInvinvElement, item);
                     placed = item.parentInventory != null;
                 }

@@ -100,8 +100,7 @@ namespace DeepSpaceArcade
                     return true;
                 }
 
-                LoadedMod mod = ModLoader.Mods.Find(
-                    m => m.Manifest != null && m.Manifest.ID == ArcCore.ModId);
+                LoadedMod mod = ArcAssets.Own();
                 if (mod == null)
                 {
                     ArcLog.Warn("portrait: own LoadedMod not found, skip " + spriteKey);

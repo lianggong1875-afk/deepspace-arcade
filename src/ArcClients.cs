@@ -54,6 +54,7 @@ namespace DeepSpaceArcade
 
         private static bool _pooled;
         private static readonly HashSet<string> _registeredClientIds = new HashSet<string>(StringComparer.Ordinal);
+        private static readonly List<RandomClientPool.Entry> _poolEntries = new List<RandomClientPool.Entry>();
 
         /// <summary>规范扩展入口：注册单个来客蓝图（并可选加入普通随机池）。</summary>
         internal static void RegisterClient(string id, Func<StoreClient> factory, int wNormal = 0, int wMid = 0, int wHigh = 0)
@@ -62,7 +63,12 @@ namespace DeepSpaceArcade
             StoreClientListDict.storeClientDict[id] = factory;
             bool isNew = _registeredClientIds.Add(id);
             if (isNew && (wNormal > 0 || wMid > 0 || wHigh > 0))
+            {
+                int before = StoreClientList.generalPool.entries.Count;
                 StoreClientList.generalPool.Add(factory, wNormal, wMid, wHigh);
+                if (StoreClientList.generalPool.entries.Count > before)
+                    _poolEntries.Add(StoreClientList.generalPool.entries[StoreClientList.generalPool.entries.Count - 1]);
+            }
         }
 
         internal static void Unregister()
@@ -75,9 +81,15 @@ namespace DeepSpaceArcade
                     foreach (string id in _registeredClientIds)
                         StoreClientListDict.storeClientDict.Remove(id);
                 }
+                if (StoreClientList.generalPool != null && StoreClientList.generalPool.entries != null)
+                {
+                    for (int i = 0; i < _poolEntries.Count; i++)
+                        StoreClientList.generalPool.entries.Remove(_poolEntries[i]);
+                }
             }
             catch (Exception e) { ArcLog.Error("ArcClients.Unregister failed", e); }
             _registeredClientIds.Clear();
+            _poolEntries.Clear();
         }
 
         // 立绘：一个立绘对多位来客（用户要求），同一立绘下靠台词和脾气区分。

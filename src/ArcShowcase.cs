@@ -69,12 +69,19 @@ namespace DeepSpaceArcade
             return entry == null || entry.showcaseElement == null ? null : entry.showcaseElement.childItems;
         }
 
+        internal static void InvalidateIndex()
+        {
+            _published = null;
+        }
+
         internal static Dictionary<string, ArcadeKind> PublishedIndex()
         {
             if (_published != null) return _published;
             Dictionary<string, ArcadeKind> index = new Dictionary<string, ArcadeKind>(StringComparer.Ordinal);
-            foreach (ArcDiscs.Title t in ArcDiscs.Titles)
+            List<ArcDiscs.Title> titles = ArcDiscs.AllTitles();
+            for (int i = 0; i < titles.Count; i++)
             {
+                ArcDiscs.Title t = titles[i];
                 index[t.GenuineId] = ArcadeKind.Game;
                 index[t.PirateId] = ArcadeKind.Game;
             }
@@ -138,13 +145,10 @@ namespace DeepSpaceArcade
                 {
                     string t = result[i];
                     if (string.IsNullOrEmpty(t) || t == TypeGame || t == TypeHardware || !seen.Add(t)) continue;
-                    int val;
-                    if (!TryTrimTypeTotalValue(t, out val))
-                    {
-                        // 未被本模组占用的类型（含他模组招牌引入的类型），用原版 GetTypeTotalValue 取值保底
-                        val = ShowcaseHelper.GetTypeTotalValue(t);
-                        if (val <= 0) val = 1;
-                    }
+                    // 通过原版 GetTypeTotalValue 取值（已经过 Proper Signboards Transpiler 与本模组 Postfix 扣减）
+                    int val = ShowcaseHelper.GetTypeTotalValue(t);
+                    bool trimmedByArc = (t == "LUXURY_ITEM" && hasGame) || (t == "MATERIAL" && hasHw);
+                    if (val <= 0 && !trimmedByArc) val = 1;
                     if (val > 0) merged.Add(new KeyValuePair<string, int>(t, val));
                 }
             }
@@ -237,12 +241,15 @@ namespace DeepSpaceArcade
             return ArcClients.IsRegistered(id) ? id : null;
         }
 
-        /// <summary>计算专类展柜总货值，或普通类型估价时剔除已归专类的本模组商品，避免虚抬原版 MATERIAL/LUXURY 档位。</summary>
-        internal static bool TryTrimTypeTotalValue(string type, out int total)
+        /// <summary>
+        /// Postfix 修正展柜类型总货值（不写 Prefix return false，保留 Proper Signboards 等 Transpiler 改写）：
+        ///   · 查本模组专类（TypeGame / TypeHardware）：累加展柜中对应专类货值；
+        ///   · 查原版类型（如 LUXURY_ITEM / MATERIAL）：在原版算出的 total 上减去本模组专类已计入的那部分，避免虚抬原版档位。
+        /// </summary>
+        internal static void AdjustTypeTotalValuePostfix(string type, ref int total)
         {
-            total = 0;
             List<GameItem> items = ShowcaseItems();
-            if (items == null || items.Count == 0) return false;
+            if (items == null || items.Count == 0) return;
 
             if (type == TypeGame || type == TypeHardware)
             {
@@ -255,28 +262,29 @@ namespace DeepSpaceArcade
                         arcSum += (int)item.GetCurrentValue(false, true, true, false, 0L);
                 }
                 total = arcSum;
-                return true;
+                return;
             }
 
-            bool trimmed = false;
-            int sum = 0;
+            int subtract = 0;
             for (int i = 0; i < items.Count; i++)
             {
                 GameItem item = items[i];
-                if (item == null) continue;
+                if (item == null || KindOf(item) == ArcadeKind.None) continue;
                 bool counts = item.GetGameItemType().Contains(type)
                     || (type == "MATERIAL" && item.IsGameItemType("ENERGY_CELL"));
                 if (!counts) continue;
-
-                if (KindOf(item) != ArcadeKind.None) { trimmed = true; continue; }
-                sum += (int)item.GetCurrentValue(false, true, true, false, 0L);
+                subtract += (int)item.GetCurrentValue(false, true, true, false, 0L);
             }
-            if (!trimmed) return false;
-            total = sum;
-            return true;
+            if (subtract > 0)
+            {
+                total = Math.Max(0, total - subtract);
+            }
         }
 
-        /// <summary>收窄展柜派出的专类来客实例收货谓词（不污染普通散客池）。</summary>
+        /// <summary>
+        /// 展柜派出的专类来客收口：保留各位买家自带的 clientBuyingTagList（用于交易面板正常绘制「兴趣」行）
+        /// 与上层收藏者的原版 Eye.LicenseCheck 识破拆穿链，不再清空标签或直读 realCondition 导致未鉴定剧透。
+        /// </summary>
         internal static void NarrowShowcaseClients(List<StoreClient> clients)
         {
             if (clients == null) return;
@@ -286,17 +294,11 @@ namespace DeepSpaceArcade
                 if (c == null) continue;
                 if (c.attractedType != TypeGame && c.attractedType != TypeHardware) continue;
 
-                Func<GameItem, bool> pred = null;
-                if (c.attractedType == TypeGame && c.identifier == ArcClients.IdUpperGameCollector) pred = AcceptUpperGoods;
-                else if (c.attractedType == TypeGame && c.identifier == ArcClients.IdGamer) pred = AnyBoxedGameDisc;
-                else if (c.attractedType == TypeHardware && c.identifier == ArcClients.IdHardwareNerd) pred = AnyHardwarePart;
-                if (pred == null) continue;
-
-                if (c.clientBuyingTagList == null) c.clientBuyingTagList = new List<string>();
-                c.clientBuyingTagList.Clear();
-                if (c.clientBuyingIdList == null) c.clientBuyingIdList = new List<string>();
-                c.clientBuyingIdList.Clear();
-                c.willAcceptItem = pred;
+                // 上层收藏者已自带 TagDisc + Eye.LicenseCheck 原版识破链，绝不覆写为直读 realCondition 的 AcceptUpperGoods
+                if (c.attractedType == TypeGame && c.identifier == ArcClients.IdGamer)
+                    c.willAcceptItem = AnyBoxedGameDisc;
+                else if (c.attractedType == TypeHardware && c.identifier == ArcClients.IdHardwareNerd)
+                    c.willAcceptItem = AnyHardwarePart;
             }
         }
 
@@ -311,8 +313,17 @@ namespace DeepSpaceArcade
     [HarmonyPatch(typeof(ShowcaseHelper), "CreateDisplayCaseAugBuyer", new Type[0])]
     internal static class ArcShowcaseAugScopePatch
     {
-        private static void Prefix() => ArcShowcase.EnterAug();
-        private static void Finalizer() => ArcShowcase.ExitAug();
+        private static void Prefix()
+        {
+            try { ArcShowcase.EnterAug(); }
+            catch (Exception e) { ArcLog.Error("showcase EnterAug failed", e); }
+        }
+
+        private static void Finalizer()
+        {
+            try { ArcShowcase.ExitAug(); }
+            catch (Exception e) { ArcLog.Error("showcase ExitAug failed", e); }
+        }
     }
 
     [HarmonyPriority(Priority.Normal)]
@@ -363,17 +374,15 @@ namespace DeepSpaceArcade
     [HarmonyPatch(typeof(ShowcaseHelper), "GetTypeTotalValue", new Type[] { typeof(string) })]
     internal static class ArcShowcaseTotalValuePatch
     {
-        private static bool Prefix(string type, ref int __result)
+        // P0-3：降级为 Postfix 扣减，严禁 Prefix return false 截胡 Proper Signboards 等 Transpiler 改写
+        private static void Postfix(string type, ref int __result)
         {
-            if (ArcShowcase.InAug) return true;
+            if (ArcShowcase.InAug) return;
             try
             {
-                int trimmed;
-                if (!ArcShowcase.TryTrimTypeTotalValue(type, out trimmed)) return true;
-                __result = trimmed;
-                return false;
+                ArcShowcase.AdjustTypeTotalValuePostfix(type, ref __result);
             }
-            catch (Exception e) { ArcLog.Error("showcase GetTypeTotalValue failed", e); return true; }
+            catch (Exception e) { ArcLog.Error("showcase GetTypeTotalValue postfix failed", e); }
         }
     }
 
@@ -388,18 +397,7 @@ namespace DeepSpaceArcade
         }
     }
 
-    [HarmonyPriority(Priority.Normal)]
-    [HarmonyPatch(typeof(TypeHelper), "GetTypeDisplayName", new Type[] { typeof(string) })]
-    internal static class ArcShowcaseTypeNamePatch
-    {
-        private static bool Prefix(string typeConst, ref string __result)
-        {
-            string label = ArcShowcase.DisplayNameOf(typeConst);
-            if (label == null) return true;
-            __result = label;
-            return false;
-        }
-    }
+    // 注：TypeHelper.GetTypeDisplayName 已统一收口至 ArcTypes.ArcTypeDisplayNamePatch，避免同方法重复打补丁。
 
     [HarmonyPriority(Priority.Normal)]
     [HarmonyPatch(typeof(CommonTooltipHelper), "CreateItemTypeTooltip",

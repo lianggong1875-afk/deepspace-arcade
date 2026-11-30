@@ -124,6 +124,7 @@ namespace DeepSpaceArcade
             ArcRegistry.Add(null, captured.GenuineId, () => CreateDisc(captured, true));
             ArcRegistry.Add(null, captured.PirateId, () => CreateDisc(captured, false));
             ArcRegistry.SyncLiveDirectory();
+            ArcShowcase.InvalidateIndex();
             ArcLog.Info("ArcDiscs: extra title registered -> " + title.Key + " (" + title.Name + ")");
             return true;
         }

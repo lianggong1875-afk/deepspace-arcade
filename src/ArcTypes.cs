@@ -176,10 +176,20 @@ namespace DeepSpaceArcade
     {
         private static void Postfix(string typeConst, ref string __result)
         {
-            if (typeConst == null || typeConst.Length < 5) return;
-            if (!typeConst.StartsWith("GAME_", StringComparison.Ordinal)) return;
-            string zh;
-            if (ArcTypes.TryInterestLabel(typeConst, out zh) && !string.IsNullOrEmpty(zh)) __result = zh;
+            try
+            {
+                if (string.IsNullOrEmpty(typeConst)) return;
+                string showcaseLabel = ArcShowcase.DisplayNameOf(typeConst);
+                if (showcaseLabel != null)
+                {
+                    __result = showcaseLabel;
+                    return;
+                }
+                if (typeConst.Length < 5 || !typeConst.StartsWith("GAME_", StringComparison.Ordinal)) return;
+                string zh;
+                if (ArcTypes.TryInterestLabel(typeConst, out zh) && !string.IsNullOrEmpty(zh)) __result = zh;
+            }
+            catch (Exception e) { ArcLog.Error("ArcTypeDisplayNamePatch failed", e); }
         }
     }
 
@@ -191,10 +201,14 @@ namespace DeepSpaceArcade
     {
         private static void Postfix(string typeConst, ref Color __result)
         {
-            if (typeConst == null || typeConst.Length < 5) return;
-            if (!typeConst.StartsWith("GAME_", StringComparison.Ordinal)) return;
-            string zh;
-            if (ArcTypes.TryInterestLabel(typeConst, out zh)) __result = ArcTypes.InterestColor;
+            try
+            {
+                if (typeConst == null || typeConst.Length < 5) return;
+                if (!typeConst.StartsWith("GAME_", StringComparison.Ordinal)) return;
+                string zh;
+                if (ArcTypes.TryInterestLabel(typeConst, out zh)) __result = ArcTypes.InterestColor;
+            }
+            catch (Exception e) { ArcLog.Error("ArcTypeColorPatch failed", e); }
         }
     }
 }

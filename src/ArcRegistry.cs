@@ -23,7 +23,7 @@ namespace DeepSpaceArcade
     /// </summary>
     internal static class ArcRegistry
     {
-        /// <summary>代表 id：覆盖光盘 / 耗材 / 硬件 / 机器 / 维修零件五类，任一丢失即判定目录失效。</summary>
+        /// <summary>代表 id：覆盖光盘 / 耗材 / 硬件 / 机器 / 维修零件 / 霓虹灯牌六类，任一丢失即判定目录失效。</summary>
         private static readonly string[] ProbeIds =
         {
             ArcDiscs.IdBlank,
@@ -31,6 +31,8 @@ namespace DeepSpaceArcade
             "hw_console",
             ArcMachines.IdBurner,
             ArcRepair.IdPart,
+            ArcSigns.IdSignGame,
+            ArcSigns.IdSignHardware,
         };
 
         private const float CheckIntervalSeconds = 2f;
@@ -49,8 +51,8 @@ namespace DeepSpaceArcade
             if (registrar == null) return;
             if (!_registrars.Contains(registrar)) _registrars.Add(registrar);
             InstallHooks();
-            ModItemDirectory dir = ResolveLiveDir();
-            if (dir != null) registrar(dir);
+            ModItemDirectory dir = ResolveRegisteredModDirectory();
+            if (!ReferenceEquals(dir, null)) registrar(dir);
             else registrar(null);   // 即使引擎目录未就绪，也先把工厂录进 Factories 权威表
         }
 
@@ -74,22 +76,44 @@ namespace DeepSpaceArcade
 
         private static void OnDirectoryInit(ModItemDirectory dir)
         {
+            if (ReferenceEquals(dir, null)) return;
             _liveDir = dir;
             AddTo(dir);
         }
 
-        private static ModItemDirectory ResolveLiveDir()
+        /// <summary>
+        /// 返回真正登记在 DirectoryMaster 中的 ModItemDirectory。
+        /// 严禁把未入册的场景黑洞目录（AddDirectory 拒收的重复实例）当成目标去调 Add()，
+        /// 否则原版 Directory.Add 会先调 DirectoryMaster.Remove 清空真正在册目录里的工厂！
+        /// </summary>
+        private static ModItemDirectory ResolveRegisteredModDirectory()
         {
-            if (_liveDir != null) return _liveDir;
-            _liveDir = UnityEngine.Object.FindObjectOfType<ModItemDirectory>();
-            return _liveDir;
+            System.Collections.Generic.List<ItemDirectory> registered = RegisteredItemDirectories();
+            for (int i = 0; i < registered.Count; i++)
+            {
+                ModItemDirectory modDir = registered[i] as ModItemDirectory;
+                if (!ReferenceEquals(modDir, null))
+                {
+                    _liveDir = modDir;
+                    return modDir;
+                }
+            }
+
+            // 仅当 DirectoryMaster 尚未登记任何 ModItemDirectory 时，才尝试收编当前场景中的实例。
+            ModItemDirectory sceneDir = UnityEngine.Object.FindObjectOfType<ModItemDirectory>();
+            if (!ReferenceEquals(sceneDir, null) && DirectoryMaster.AddDirectory<GameItem>(sceneDir))
+            {
+                _liveDir = sceneDir;
+                return sceneDir;
+            }
+            return null;
         }
 
-        /// <summary>将全部已登记模块一次性同步进当前活体 ModItemDirectory（读档/热重载调用）。</summary>
+        /// <summary>将全部已登记模块一次性同步进 DirectoryMaster 真正在册的 ModItemDirectory（读档/热重载调用）。</summary>
         internal static void SyncLiveDirectory()
         {
-            ModItemDirectory dir = ResolveLiveDir();
-            if (dir == null) return;
+            ModItemDirectory dir = ResolveRegisteredModDirectory();
+            if (ReferenceEquals(dir, null)) return;
             AddTo(dir);
         }
 
@@ -98,21 +122,23 @@ namespace DeepSpaceArcade
         ///
         /// 这是整个模组**最权威**的一份注册：不管引擎的目录表被重建、被清空、被拒收，
         /// 只要这份表还在，物品就一定造得出来（见 <see cref="ArcItemFactoryPatch"/>）。
-        /// 引擎那次 Add 只是顺手，成功与否都不影响功能。
+        /// 引擎那次写入同样必须稳定有效，供第三方模组（如 Proper Signboards）查 DirectoryMaster.Has。
         /// </summary>
         internal static readonly Dictionary<string, Func<GameItem>> Factories =
             new Dictionary<string, Func<GameItem>>();
 
-        /// <summary>登记一个物品工厂：既记进自己的表，也顺手塞进引擎目录（失败不影响功能）。</summary>
+        /// <summary>登记一个物品工厂：既记进自己的表，也安全写入真正在册的引擎目录字典。</summary>
         internal static void Add(ItemDirectory dir, string id, Func<GameItem> factory)
         {
             if (string.IsNullOrEmpty(id) || factory == null) return;
             Factories[id] = factory;
             try
             {
-                if (dir == null) return;
-                dir.Remove(id);
-                dir.Add(id, factory);
+                // 必须用 ReferenceEquals：换场景/F7 回档后在册目录已被 Unity Destroy，Unity == null 会误判为 null。
+                if (ReferenceEquals(dir, null) || dir.factoryDictionary == null) return;
+                // 直接原子覆写 factoryDictionary：不经过 Directory.Add 内部的 DirectoryMaster.Remove，
+                // 彻底避免误删其他在册目录或出现短暂空窗期。
+                dir.factoryDictionary[id] = factory;
             }
             catch (Exception e)
             {
@@ -193,36 +219,50 @@ namespace DeepSpaceArcade
             bool spawned = false;
             try
             {
-                ModItemDirectory[] found = UnityEngine.Object.FindObjectsOfType<ModItemDirectory>(true);
-                if (found != null)
-                {
-                    for (int i = 0; i < found.Length; i++)
-                    {
-                        if (found[i] == null) continue;
-                        // 关键一步：场景里这个目录可能**根本没被 DirectoryMaster 收编**
-                        // （AddDirectory 是按类型去重的，先来后到；换场景/热重载后新实例会被拒绝）。
-                        // 没被收编时往里 Add 等于写进黑洞，所以先试着把它登记进目录表。
-                        bool newlyRegistered = DirectoryMaster.AddDirectory<GameItem>(found[i]);
-                        if (AddTo(found[i])) sceneDirs++;
-                        if (newlyRegistered) ArcLog.Info("registry: registered a live ModItemDirectory into DirectoryMaster");
-                    }
-                }
-
+                // 优先写入 DirectoryMaster 里真正在册的 ModItemDirectory（必须用 ReferenceEquals 防 Unity fake-null）。
                 System.Collections.Generic.List<ItemDirectory> registered = RegisteredItemDirectories();
                 for (int i = 0; i < registered.Count; i++)
                 {
-                    if (registered[i] == null) continue;
-                    if (AddTo(registered[i])) regDirs++;
+                    ModItemDirectory modDir = registered[i] as ModItemDirectory;
+                    if (ReferenceEquals(modDir, null)) continue;
+                    if (AddTo(modDir))
+                    {
+                        _liveDir = modDir;
+                        regDirs++;
+                    }
                 }
 
-                // 兜底：场景里一个目录都没有时，才自己造一个（绝不重复造：那会把场景刷成一片空对象）
-                if (sceneDirs == 0 && !DirectoryMaster.Has<GameItem>(ArcDiscs.IdBlank))
+                // 仅当在册列表里还没有 ModItemDirectory 时，才尝试收编当前场景中的实例（严禁写入被拒收的黑洞目录）。
+                if (regDirs == 0)
+                {
+                    ModItemDirectory[] found = UnityEngine.Object.FindObjectsOfType<ModItemDirectory>(true);
+                    if (found != null)
+                    {
+                        for (int i = 0; i < found.Length; i++)
+                        {
+                            if (ReferenceEquals(found[i], null)) continue;
+                            if (DirectoryMaster.AddDirectory<GameItem>(found[i]))
+                            {
+                                if (AddTo(found[i]))
+                                {
+                                    _liveDir = found[i];
+                                    sceneDirs++;
+                                }
+                                ArcLog.Info("registry: registered a live ModItemDirectory into DirectoryMaster");
+                                break;
+                            }
+                        }
+                    }
+                }
+
+                // 兜底：既没有在册目录也没有可收编的场景目录时，才自己造一个（绝不重复造）
+                if (regDirs == 0 && sceneDirs == 0 && Missing())
                 {
                     ModItemDirectory fresh = SpawnDirectory();
-                    if (fresh != null)
+                    if (!ReferenceEquals(fresh, null))
                     {
                         DirectoryMaster.AddDirectory<GameItem>(fresh);
-                        AddTo(fresh);
+                        if (AddTo(fresh)) _liveDir = fresh;
                         spawned = true;
                     }
                 }
@@ -245,7 +285,7 @@ namespace DeepSpaceArcade
 
         private static bool HasProbeItem()
         {
-            return DirectoryMaster.Has<GameItem>(ArcDiscs.IdBlank);
+            return !Missing();
         }
 
         /// <summary>造一个干净的物品目录宿主，让引擎把它收编进 DirectoryMaster。</summary>
@@ -318,6 +358,7 @@ namespace DeepSpaceArcade
                     ArcHardware.RegisterEntries(dir);
                     ArcMachines.RegisterEntries(dir);
                     ArcStorage.RegisterEntries(dir);
+                    ArcSigns.RegisterEntries(dir);
                     ArcRefurbish.RegisterEntries(dir);
                     ArcRepair.RegisterEntries(dir);
                 }
@@ -459,6 +500,20 @@ namespace DeepSpaceArcade
             if (savedItems == null || savedItems.Count == 0) return;
             try
             {
+                // 旧档坏灯牌无损自愈：早期版本博士摆卖灯牌曾绕过 DirectoryMaster.Item 导致 identifier 为空，
+                // 读档前按贴图归属还原真实 ID，使 Proper Signboards 与展示柜均恢复正常识别。
+                for (int i = 0; i < savedItems.Count; i++)
+                {
+                    SaveItemNode node = savedItems[i];
+                    if (node == null || !string.IsNullOrEmpty(node.identifier)) continue;
+                    if (node.spriteAtlasPath == ArcCore.ModId
+                        && (node.spritePath == ArcSigns.IdSignGame || node.spritePath == ArcSigns.IdSignHardware))
+                    {
+                        node.identifier = node.spritePath;
+                        ArcLog.Info("save migration repaired null-id sign: " + node.identifier);
+                    }
+                }
+
                 if (RenamedItemIds.Count > 0)
                 {
                     for (int i = 0; i < savedItems.Count; i++)

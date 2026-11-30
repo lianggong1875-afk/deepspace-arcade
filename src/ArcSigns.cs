@@ -54,7 +54,7 @@ namespace DeepSpaceArcade
         private static GameItem CreateGameSign()
         {
             GameItem item = ArcAssets.NewItem(IdSignGame);
-            item.SetSpriteAndShapeFromMod(ArcCore.ModId, IdSignGame);
+            ArcAssets.SetRectShape(item, 2, 2);
             item.name = "电玩霓虹灯牌";
             item.shortDescription = "摆进展示柜可吸引带着二手游戏光盘与代理尾货的卖家上门。";
             item.flavorText = "复古青红双色霓虹管焊在暗色钢架上，通电后半条街都能认出这里收游戏盘。";
@@ -67,7 +67,7 @@ namespace DeepSpaceArcade
         private static GameItem CreateHardwareSign()
         {
             GameItem item = ArcAssets.NewItem(IdSignHardware);
-            item.SetSpriteAndShapeFromMod(ArcCore.ModId, IdSignHardware);
+            ArcAssets.SetRectShape(item, 2, 2);
             item.name = "硬件霓虹灯牌";
             item.shortDescription = "摆进展示柜可吸引带着拆机显卡、内存条与终端硬件的卖家上门。";
             item.flavorText = "琥珀橙与电光青勾勒出双风扇显卡轮廓，下层区的装机贩子老远就会拐进店来。";
@@ -101,14 +101,16 @@ namespace DeepSpaceArcade
                     }
                 }
 
-                if (!ownsGameSign)
+                // 严格走原版 DirectoryMaster.Item(id, false)：自动补齐 identifier / identifierName / uniqueId / isOwned=false / PermitHelper。
+                // 绝不直接裸调工厂（ArcRegistry.Build），否则 identifier 为 null，挂到 Proper Signboards 后回档必报「缺少来源模组」。
+                if (!ownsGameSign && DirectoryMaster.Has<GameItem>(IdSignGame))
                 {
-                    GameItem g = ArcRegistry.Build(IdSignGame);
+                    GameItem g = DirectoryMaster.Item(IdSignGame, false);
                     if (g != null) store.TryAddDirectSellingItemToTable(g, false);
                 }
-                if (!ownsHwSign)
+                if (!ownsHwSign && DirectoryMaster.Has<GameItem>(IdSignHardware))
                 {
-                    GameItem h = ArcRegistry.Build(IdSignHardware);
+                    GameItem h = DirectoryMaster.Item(IdSignHardware, false);
                     if (h != null) store.TryAddDirectSellingItemToTable(h, false);
                 }
             }
@@ -143,14 +145,17 @@ namespace DeepSpaceArcade
             {
                 if (__result == null) __result = new List<(string, int, string)>();
 
-                if (ShowcaseHelper.IsShowcaseContainItemById(ArcSigns.IdSignGame))
+                // 使用原版 GetShowCaseContainItemCount（而非 IsShowcaseContainItemById）：
+                // Proper Signboards 通过 Prefix 接管 GetShowCaseContainItemCount 将展示柜与挂顶灯牌合并统计，
+                // 这样灯牌挂到顶上后仍能正常触发 75% 吸引电玩/硬件卖家，且未装该模组时与原版完全等价。
+                if (ShowcaseHelper.GetShowCaseContainItemCount(ArcSigns.IdSignGame) > 0)
                 {
                     string sellerId = ArcSigns.PickGameSellerForToday();
                     if (!__result.Exists(x => x.Item3 == ArcSigns.IdSignGame))
                         __result.Add((sellerId, ArcSigns.SignAttractChance, ArcSigns.IdSignGame));
                 }
 
-                if (ShowcaseHelper.IsShowcaseContainItemById(ArcSigns.IdSignHardware))
+                if (ShowcaseHelper.GetShowCaseContainItemCount(ArcSigns.IdSignHardware) > 0)
                 {
                     if (!__result.Exists(x => x.Item3 == ArcSigns.IdSignHardware))
                         __result.Add((ArcClients.IdHwSeller, ArcSigns.SignAttractChance, ArcSigns.IdSignHardware));
