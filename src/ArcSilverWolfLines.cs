@@ -32,7 +32,7 @@ namespace DeepSpaceArcade
         // ================================================================
 
         internal const string IntroLine1 =
-            "哟，六号环这家店换新老板了？屏蔽做得还行，连巡逻队的扫描都绕着走。";
+            "哟，下层区这家店换新老板了？屏蔽做得还行，连巡逻队的扫描都绕着走。";
 
         internal const string IntroReply1A = "你是谁？买东西还是卖东西？";
         internal const string IntroReply1B = "只要付得起信用点，什么客人都接待。";

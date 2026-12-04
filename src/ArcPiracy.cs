@@ -24,6 +24,11 @@ namespace DeepSpaceArcade
         internal const int CaseThresholdDiscs = 40;
         internal const int BailCost = 1500;
 
+        // 罚则：按货值三成，扣完至少给玩家留一成现金（且不低于 50），不再一次清零。
+        internal const float FineRatio = 0.3f;
+        internal const float CashKeepRatio = 0.1f;
+        internal const int CashKeepFloor = 50;
+
         // 文案定稿
         internal const string SeizureNotice = "这些盘不在发行登记里。查扣的货和应缴款都在单子上。";
         internal const string ReceiptBody = "本次查扣的光盘已移交保管。缴款状态以本单登记为准。";
@@ -180,7 +185,7 @@ namespace DeepSpaceArcade
             if (!_inInspection || _luckSaved || _visitedPirateDiscs.Count == 0) return;
 
             int discs = 0;
-            int fine = 0;
+            int fullValue = 0;
             for (int i = 0; i < _visitedPirateDiscs.Count; i++)
             {
                 GameItem item = _visitedPirateDiscs[i];
@@ -190,11 +195,21 @@ namespace DeepSpaceArcade
 
                 int units = Math.Max(1, item.unitCount);
                 discs += units;
-                fine += units * Math.Max(0, (int)item.unitValue);
-                item.Destroy();
+                fullValue += units * Math.Max(0, (int)item.unitValue);
+                // 不再当场销毁：盗版碟已按低级违禁品登记，原版安检对低危只点破、不没收。
             }
             _visitedPirateDiscs.Clear();
             if (discs <= 0) return;
+
+            // 罚款按货值三成，并保证扣完至少剩一成现金（且不少于 50），不再一次清零。
+            int fine = Math.Max(0, (int)(fullValue * FineRatio));
+            if (fine > 0 && PlayerStore.HasInstance)
+            {
+                int cash = Math.Max(0, PlayerStore.Instance.playerCash);
+                int keep = (int)(cash * CashKeepRatio);
+                if (keep < CashKeepFloor) keep = CashKeepFloor;
+                fine = Math.Min(fine, Math.Max(0, cash - keep));
+            }
 
             int today = Today();
             Ledger ledger = LoadLedger();

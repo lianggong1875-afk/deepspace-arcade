@@ -27,7 +27,10 @@ namespace DeepSpaceArcade
         internal const string PrefixGenuine = "gd_g_";
         internal const string PrefixPirate = "gd_p_";
         internal const string TagDisc = "GAME_DISC_TAG";
-
+        /// <summary>盗版碟当作低级违禁品登记，让原版安检系统自己认出来。</summary>
+        internal const string ContrabandItemTag = "CONTRABAND_ITEM_TAG";
+        internal const string ContrabandLevelTag = "CONTRABAND_LEVEL";
+        internal const string ContrabandLevelLow = "CONTRABAND_LEVEL_LOW";
         /// <summary>真伪条件分类（同一分类内条件互斥）。</summary>
         internal const string CategoryLicense = "CATEGORY_GAME_LICENSE";
         internal const string FeatureLicense = "GAME_LICENSE_TAG";
@@ -261,6 +264,12 @@ namespace DeepSpaceArcade
                 item.AddItemFeature(LicenseFeature(false, DefectPenalty[defect]));
                 item.AddItemFeature(DefectFeature(defect));
                 AddWear(item);
+
+                // 盗版碟按低级违禁品登记，交给原版检查系统自己认出来。
+                // 这么挂之后，安检时会走原版的低危分支（当场点出来、不没收、不加声望），
+                // 玩家在柜台就被提醒，不再是「先说你通过、回头再扣钱」。
+                item.EnableTag(ContrabandItemTag);
+                item.ModifyTag(ContrabandLevelTag, (TagState ts) => ts.Enable().SetString(ContrabandLevelLow));
             }
 
             return item;
