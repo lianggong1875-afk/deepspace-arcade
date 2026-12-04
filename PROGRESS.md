@@ -155,5 +155,7 @@
 | r3 | 2026-11-27 | 0.2.2 | [`3846263529`](https://steamcommunity.com/sharedfiles/filedetails/?id=3846263529) | 公开 | `fileSize=5912178`、`desc length=318`、`banned=False`；修开局特性图标、7699 订货改货到付款、8 张散客立绘清 Mipmap 锐利化（跳过简介改写） |
 | r4 | 2026-11-28 | 0.2.3 | [`3846263529`](https://steamcommunity.com/sharedfiles/filedetails/?id=3846263529) | 公开 | `fileSize=5924933`、`desc length=318`、`banned=False`；电玩/硬件霓虹招牌 + 撤除 `GameItem.GetDisplayName` 热点 + 全面 P0/存档/显存与生态接口升级（174 文件、零能力、未真机复验） |
 
+| r5 | 2026-12-04 | 0.2.11 | [`3846263529`](https://steamcommunity.com/sharedfiles/filedetails/?id=3846263529) | 公开 | `fileSize=5952444`、`desc length=1867`、`banned=False`；盗版碟改挂原版低级违禁品标签、罚款改为按价值三成且保底不清零、台词「六号环」改回下层区；简介里补了违禁品说明（未真机复验） |
+
 - 上传账号：凉宫千夏（`76561198227891812`），经本机已登录 Steam 会话调用 `SteamUGC`，未使用任何密码或 API key。
 - 未完成的服务端下载比对：`DownloadItem` 会改写玩家订阅状态，需单独授权，故未执行；目前以 `fileSize` + 本地 `package-sha256.txt` 为准。
