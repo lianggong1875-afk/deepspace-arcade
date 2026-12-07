@@ -7,11 +7,24 @@
 
 | | 版本 | DLL SHA-256 | 状态 |
 | --- | --- | --- | --- |
-| **最新开发版** | `build\latest`（49 源文件，0 Transpiler） | `4AC02A69A3D417C9D2F8B004042B6E41DD2560AEBC14B171F60FD69DE30F939B` | 0 警告 0 错误；`appraisal`(172) + `texts`(33) 全绿 |
-| **最新零能力公开版** | `build\public`（`-PublicRelease`） | `C668F4D8AABEB2B23955984B1D38DCB1F2407513B108EFE002C1D660ED8B80E2` | 0 警告 0 错误；`ModScanner` `Refused: False` 空能力；conflict_scan ERROR=0；已装机并真机 Slot 1 换场景复验 |
-| **最新已上线工坊包** | v0.2.10（r9，`3846263529`，2026-11-30） | `C668F4D8AABEB2B23955984B1D38DCB1F2407513B108EFE002C1D660ED8B80E2` | 零能力公开包（175 文件、`fileSize=5951420`、`Public`、`banned=False`）已上传更新至 Steam 创意工坊；真机 Slot 1 换场景重进档灯牌工厂与生成全绿 |
+| **最新开发版** | `build\latest`（49 源文件，0 Transpiler） | `8FD87ECD9AEB5EBC38FD6EE038F08C359F3B9E8A8153E1C58A38A35881680738` | 0 警告 0 错误；`appraisal`(172) + `texts`(33) 全绿 |
+| **最新零能力公开版** | `build\public`（`-PublicRelease`） | `1D3355B62BDACABA9D639D48B99DF5DC0CF35786CF089880773AE938D534CBE0` | 0 警告 0 错误；`ModScanner` `Refused: False` 空能力；conflict_scan ERROR=0；五道门禁全过，**未真机复验、未发布** |
+| **最新已上线工坊包** | v0.2.11（r5，`3846263529`，2026-12-04） | 未单独归档（见 r5 记录） | 零能力公开包（`fileSize=5952444`、`Public`、`banned=False`）；盗版碟挂原版低级违禁品、罚款按价值三成且保底不清零、台词「六号环」改回下层区（未真机复验） |
 
 宿主 `Assembly-CSharp.dll`：`725CB999D019DFF1FF31BED353C7F9BB8D81A7605A15DE1F80F5A3A6CF7B1D05`
+
+### 本轮改动（2026-12-07，未发版：7699 银狼电话偶发丢号根治 · 工坊留言反馈）
+
+- **病根两处（`src/ArcSilverWolf.cs`）**：
+  - **存盘剥离窗口不认账**：`SaveGame` Prefix 把 `PhoneClientDict[7699]` 真摘掉交给 ES3，`RestoreAfterSave` 尾巴却无条件 `_detachedPhone = null`。任一次写回没落地（存档中途、`PlayerStore` 换场景重建），游戏内就永久缺这一格，要等下次进档才补。这套机制是 v0.2.10 才加的，与工坊留言「有时会出现银狼电话消失」时间线吻合。
+  - **老档被原版声望规矩连坐**：新建条目原写 `PhoneClientType.Supplier`，原版 `PhoneUIManager.cs:176/:342` 对「`Supplier` + 声望解锁 `LLAVOIDED`（`FACTION_LOWER_LEVEL` ≤ -80）」直接走「无人接听」，不给提示、不打日志。
+- **修法**：
+  - 暂存只在真写回字典（`store != null && PhoneClientDict.ContainsKey(7699)`）之后才清；写不回去就留着等下一次，连续第 2 次失败打 `ArcLog.Warn`，不每次刷。
+  - 补号三道口子：读档（原有）、`OnGameLoaded` + 开店 `OnGenerateCustomerLate` 首行、新增 `ArcSilverWolfPhoneBookPatch` 打在 `PhoneBookUIManager.OpenUI` 的 **Prefix**（原版先按字典重建列表，Postfix 补的格子要等下次打开才看得见）。
+  - 7699 改 `PhoneClientType.None`，老档残留的 `Supplier` 在自愈分支掰回 `None`；原版判定式是二值比较，`None` 天然短接。不改原版阈值、不 patch `PhoneUIManager` 判定点，冲突面保持 0。
+- **取证**：`evidence/工坊反馈-20261204-银狼电话消失.md`（三种可观测形态 + H1~H4 假设）、`evidence/银狼电话-取证-跨模组.md`（`LLAVOIDED` 全库 4 处判定点、原版读 `phoneClientType` 仅 2 行、四目录跨模组复核、存档实证）、`evidence/银狼电话修复方案.md`（含实施记录）。
+- **验了什么**：五道门禁全 PASS —— 开发版编译 SHA `8FD87ECD…81680738`、公开版零能力 `Refused: False` SHA `1D3355B6…D534CBE0`、`appraisal` 172 + `texts` 33 全绿、conflict_scan ERROR=0（13 条 WARN 全是既有热点，新增的 `PhoneBookUIManager.OpenUI` 补丁无重叠）、工作区洁净。产物级核验：DLL 里查得到 `ArcSilverWolfPhoneBookPatch` 与两串新日志。
+- **未真机复验（三项，脚本替不了）**：① 停留电话簿页触发 F5 存盘后，看 7699 那一格是否还在（反复几次）；② 声望压到 -85，拨 7699 应能通、拨别的供应商仍忙音；③ 拿条目仍标 `Supplier` 的旧档进游戏，看 `silver wolf phone fields healed` 那行日志。
 
 ### 本轮改动（2026-11-30，v0.2.10：Proper Signboards × F5/F7 回档灯牌兼容性根治 + 49 文件全面审查加固，已发工坊 r9）
 
