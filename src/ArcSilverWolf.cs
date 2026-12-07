@@ -104,11 +104,13 @@ namespace DeepSpaceArcade
 
         // ---- ES3 写盘剥离（卸载零蓝字：摘除 PhoneClientDict[7699] 与 futurStoreClientIdQueue/DayQueue 中的 arc_* 成对项） ----
         private static StorePhoneClient _detachedPhone;
+        private static int _restoreFailures;
         private static readonly List<KeyValuePair<string, int>> _detachedFutureQueue = new List<KeyValuePair<string, int>>();
 
         internal static void DetachForSave()
         {
-            _detachedPhone = null;
+            // 上一次没写回去的暂存不能在这里抹掉：清空只在 RestoreAfterSave 真写回之后发生。
+            // 这里一清，字典里又没有 7699，下一次 Restore 就无从补起 —— 一次失败等于永久丢号。
             _detachedFutureQueue.Clear();
             PlayerStore store = ArcHost.Store;
             if (store == null) return;
@@ -158,8 +160,25 @@ namespace DeepSpaceArcade
                     }
                 }
             }
-            _detachedPhone = null;
             _detachedFutureQueue.Clear();
+
+            // 电话那格只有真写回字典之后才丢暂存。store 没了、字典没了、写入没落地，都算没写回：
+            // 暂存留着，下一次 DetachForSave 不再抹它，下一次 RestoreAfterSave 接着试。
+            if (_detachedPhone == null) return;
+
+            bool restored = store != null
+                            && store.PhoneClientDict != null
+                            && store.PhoneClientDict.ContainsKey(ArcSilverWolfLines.PhoneNumber);
+            if (restored)
+            {
+                _detachedPhone = null;
+                _restoreFailures = 0;
+                return;
+            }
+
+            _restoreFailures++;
+            if (_restoreFailures == 2)
+                ArcLog.Warn("silver wolf phone restore failed twice in a row, kept in memory for the next save");
         }
 
         /// <summary>读档后：名片自愈 + 待配送订单救活 + 老存档补排首次登门。</summary>
@@ -189,6 +208,9 @@ namespace DeepSpaceArcade
         {
             try
             {
+                // 开店时补一次 7699：存盘剥离窗口或恢复失败留下的空档，当天开店就补回来。
+                EnsurePhoneRegistered();
+
                 int day = StoreStation.GetDayCounter();
                 if (day < 1) return;
 
@@ -692,7 +714,9 @@ namespace DeepSpaceArcade
                         displayName = ArcSilverWolfLines.DisplayName,
                         locID = ArcSilverWolfLines.PhoneLocId,
                         dialogFuncId = ArcSilverWolfLines.PhoneDialogFuncId,
-                        phoneClientType = StorePhoneClient.PhoneClientType.Supplier,
+                        // 原版 PhoneUIManager 对 Supplier 在声望 LLAVOIDED(-80) 以下直接走忙音、不给提示，
+                        // 银狼不是原版供应商体系里的人，标 None 免得被那条规矩连坐。
+                        phoneClientType = StorePhoneClient.PhoneClientType.None,
                         cooldownDuration = ArcSilverWolfLines.PhoneCooldownDays,
                         currentCooldown = 0,
                         phoneState = StorePhoneClient.PhoneState.Regular,
@@ -704,6 +728,9 @@ namespace DeepSpaceArcade
                 }
 
                 bool healed = false;
+                // 老档里已经建好的条目还标着 Supplier —— 只改新建分支不够，声望一跌破 -80 它照样被拦成忙音。
+                if (client.phoneClientType == StorePhoneClient.PhoneClientType.Supplier)
+                { client.phoneClientType = StorePhoneClient.PhoneClientType.None; healed = true; }
                 if (client.dialogFuncId != ArcSilverWolfLines.PhoneDialogFuncId)
                 { client.dialogFuncId = ArcSilverWolfLines.PhoneDialogFuncId; healed = true; }
                 if (client.locID != ArcSilverWolfLines.PhoneLocId)
@@ -1117,4 +1144,20 @@ namespace DeepSpaceArcade
             catch (Exception e) { ArcLog.Error("phone contact status patch failed", e); }
         }
     }
+
+    /// <summary>
+    /// 打开电话簿前补一次 7699：存盘剥离窗口或恢复失败留下的空档，玩家一开电话簿就补回来。
+    /// 必须放 Prefix —— 原版 `PhoneBookUIManager.OpenUI` 会先按字典重建列表，
+    /// Postfix 补进去的那一格要等下次打开才看得见。
+    /// </summary>
+    [HarmonyPatch(typeof(PhoneBookUIManager), "OpenUI", new Type[0])]
+    internal static class ArcSilverWolfPhoneBookPatch
+    {
+        private static void Prefix()
+        {
+            try { ArcSilverWolf.EnsurePhoneRegistered(); }
+            catch (Exception e) { ArcLog.Error("silver wolf phonebook ensure failed", e); }
+        }
+    }
+
 }
