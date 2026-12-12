@@ -7,9 +7,9 @@
 
 | | 版本 | DLL SHA-256 | 状态 |
 | --- | --- | --- | --- |
-| **最新开发版** | `build\latest`（49 源文件，0 Transpiler） | `43E92350E79B3457C3DF82CEE2B07AD061D8D23DA694ABB7C83A409344E3C9C1` | 0 警告 0 错误；`appraisal`(172) + `texts`(33) 全绿；对游戏 1.0.1.5 编译通过 |
-| **最新零能力公开版** | `build\public`（`-PublicRelease`，v0.2.12） | `D9BDDBD22FFCEACB85578B1B27309C524CEA8C4715DC57296DC7E3DBD515D58B` | 0 警告 0 错误；`ModScanner` `Refused: False` 空能力；conflict_scan ERROR=0；五道门禁全过；1.0.1.5 兼容复核 + 真机进 Slot 1（Harmony 61 挂载、零 ERROR），**终局事件未实测、未发布** |
-| **最新已上线工坊包** | v0.2.12（r6，`3846263529`，2026-12-12） | `D9BDDBD22FFCEACB85578B1B27309C524CEA8C4715DC57296DC7E3DBD515D58B` | 零能力公开包（`fileSize=5952958`、`Public`、`banned=False`、`updated=2026-12-12 15:10`）已上传；1.0.1.5 兼容复核 + 真机进档（Harmony 61、零 ERROR）；终局事件未实测 |
+| **最新开发版** | `build\latest`（49 源文件，0 Transpiler） | `56206F5D33320D2E61730B8A1B2C28220EC1E060C320574312CED294EBF821E2` | 0 警告 0 错误；`appraisal`(172) + `texts`(33) 全绿；对游戏 1.0.1.5 编译通过 |
+| **最新零能力公开版** | `build\public`（`-PublicRelease`，v0.2.12） | `FDAEED06CB2EA3DDA08F16F19DA405809DCA787B216AEED6C7F2477BAC98EC5A` | 0 警告 0 错误；`ModScanner` `Refused: False` 空能力；conflict_scan ERROR=0；五道门禁全过；1.0.1.5 兼容复核 + 真机进 Slot 1（Harmony 61 挂载、零 ERROR），**终局事件未实测、未发布** |
+| **最新已上线工坊包** | v0.2.12（r6，`3846263529`，2026-12-12） | `D9BDDBD22FFCEACB85578B1B27309C524CEA8C4715DC57296DC7E3DBD515D58B` | 线上包就是这份（`fileSize=5952958`、`Public`、`banned=False`、`updated=2026-12-12 15:10`）；本地 `build\public` 之后又进了两处加固（见 0a 末尾），**尚未发版** |
 
 宿主 `Assembly-CSharp.dll`：`7736DA3FF7D3278D7EEA21E7205D1B19FEF173643C4F86CAD034C829B9997D6D`（游戏 1.0.1.5，2026-12-11 22:24 更新；旧值 `725CB999…B1D05` 属 1.0 之前）
 
@@ -20,7 +20,8 @@
 - **清单**：`<ModVersion>` 0.2.11 → 0.2.12；`<GameVersions>` 由 `0.46D` 改为 `1.0.1.*`——`0.46D` 是 1.0 之前的编号，原版 `ModGameVersion.Check` 会把它判成 `Legacy` 直接忽略，等于没有版本门；`1.0.1.*` 走前缀匹配，1.0.1.x 系列不再挂黄标。
 - **改走官方接口：终局判定不再打 `PlayerStore.ExecuteGameOver` 的 Prefix（`src/ArcPiracy.cs`）**。1.0.1.5 的原版在 `ExecuteGameOver` 里自己发 `ModHook.FireOnGameOver`，于是改成 `Register()` 里订阅 `ModHook.OnGameOver`、`Unregister()` 里退订，删掉 `ArcPiracyGameOverPatch`。Harmony 挂载数 62 → 61。
 - **加固：第三方模组夹带我们的 DLL 时把重复 Harmony 实例拆掉（`src/ArcadeMod.cs`）**。原版 `ModLoader` 按 manifest.ID 建 Harmony 实例再 `PatchAll(assembly)`，一旦有人的文件夹里塞了我们的 `DeepSpaceArcade.dll` 却用自己的 ID，同一批 62 个补丁会被挂两遍（估价扣减、加价这类数值翻倍）。`Init` 里认到 `manifest.ID != ModId` 就 `UnpatchAll("mod." + 外来ID)` 并退出。本机 82 个工坊条目里暂未发现夹带电玩 DLL 的，这一条是按角色模组那边踩到的同一个坑对称补上的。
-- **验了什么**：五道门禁全 PASS（开发版 `43E92350…E3C9C1`、公开版零能力 `Refused: False` `D9BDDBD2…D515D58B`、`appraisal` 172 + `texts` 33 全绿、conflict_scan ERROR=0 WARN=15 INFO=5、工作区洁净），装机 SHA-256 与 `build\public` 一致。**真机进 Slot 1（day 13，82 个工坊条目同装）**：`Harmony: 61 method(s) patched` → `Initialized: 深空电玩 v0.2.12`，本模组零 ERROR。**未实测**：终局事件（`ModHook.OnGameOver` 订阅是否真的接上，要等一次 game over 才知道）。
+- **复查加固（2026-12-12 下午，未发版）**：`Init` 里「外来 manifest」那条岔路原来挡在 `EnsureRegistered()` 前面 —— 万一某个第三方模组的文件夹排在 `Mods` 前面被先加载，本模组的注册会被整个跳过；现在先注册完再拆外来 Harmony 实例。
+- **验了什么**：五道门禁全 PASS（开发版 `56206F5D…BF821E2`、公开版零能力 `Refused: False` `FDAEED06…AC98EC5A`、`appraisal` 172 + `texts` 33 全绿、conflict_scan ERROR=0 WARN=15 INFO=5、工作区洁净），装机 SHA-256 与 `build\public` 一致。**真机进 Slot 1（day 13，82 个工坊条目同装）**：`Harmony: 61 method(s) patched` → `Initialized: 深空电玩 v0.2.12`，本模组零 ERROR。**未实测**：终局事件（`ModHook.OnGameOver` 订阅是否真的接上，要等一次 game over 才知道）。
 
 ### 本轮改动（2026-12-07，未发版：7699 银狼电话偶发丢号根治 · 工坊留言反馈）
 
