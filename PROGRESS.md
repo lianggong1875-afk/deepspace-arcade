@@ -9,7 +9,7 @@
 | --- | --- | --- | --- |
 | **最新开发版** | `build\latest`（49 源文件，0 Transpiler） | `43E92350E79B3457C3DF82CEE2B07AD061D8D23DA694ABB7C83A409344E3C9C1` | 0 警告 0 错误；`appraisal`(172) + `texts`(33) 全绿；对游戏 1.0.1.5 编译通过 |
 | **最新零能力公开版** | `build\public`（`-PublicRelease`，v0.2.12） | `D9BDDBD22FFCEACB85578B1B27309C524CEA8C4715DC57296DC7E3DBD515D58B` | 0 警告 0 错误；`ModScanner` `Refused: False` 空能力；conflict_scan ERROR=0；五道门禁全过；1.0.1.5 兼容复核 + 真机进 Slot 1（Harmony 61 挂载、零 ERROR），**终局事件未实测、未发布** |
-| **最新已上线工坊包** | v0.2.11（r5，`3846263529`，2026-12-04） | 未单独归档（见 r5 记录） | 零能力公开包（`fileSize=5952444`、`Public`、`banned=False`）；盗版碟挂原版低级违禁品、罚款按价值三成且保底不清零、台词「六号环」改回下层区（未真机复验） |
+| **最新已上线工坊包** | v0.2.12（r6，`3846263529`，2026-12-12） | `D9BDDBD22FFCEACB85578B1B27309C524CEA8C4715DC57296DC7E3DBD515D58B` | 零能力公开包（`fileSize=5952958`、`Public`、`banned=False`、`updated=2026-12-12 15:10`）已上传；1.0.1.5 兼容复核 + 真机进档（Harmony 61、零 ERROR）；终局事件未实测 |
 
 宿主 `Assembly-CSharp.dll`：`7736DA3FF7D3278D7EEA21E7205D1B19FEF173643C4F86CAD034C829B9997D6D`（游戏 1.0.1.5，2026-12-11 22:24 更新；旧值 `725CB999…B1D05` 属 1.0 之前）
 
