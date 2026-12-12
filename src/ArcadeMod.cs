@@ -26,6 +26,17 @@ namespace DeepSpaceArcade
                 ArcCore.SetVersion(manifest);
                 ArcLog.Init(manifest);
                 ArcLog.Info("Init v" + ArcCore.Version + " (" + ModId + ")");
+
+                // 第三方模组把我们的 DLL 一起打包进自己文件夹时，原版 ModLoader 会按**它自己的 manifest.ID**
+                // 另建一个 Harmony 实例、把同一批补丁再打一遍 —— Postfix 跑两次，展柜估价扣减/加价这类数值会翻倍。
+                // 这里拆掉那个外来实例的补丁再退出；本模组自己的加载用的是 ModId，不受影响。
+                if (manifest != null && !string.IsNullOrEmpty(manifest.ID) && manifest.ID != ModId)
+                {
+                    ArcLog.Warn("foreign manifest '" + manifest.ID + "' loaded this assembly; dropped Harmony instance mod." + manifest.ID);
+                    try { new HarmonyLib.Harmony("mod." + manifest.ID).UnpatchAll("mod." + manifest.ID); }
+                    catch (Exception e) { ArcLog.Error("unpatch foreign harmony instance failed", e); }
+                    return;
+                }
                 // 先补磁盘贴图：ModLoader 只在加载那一刻扫一次 Textures，
                 // 之后补进目录的新图（新立绘 / 新图标）必须由我们自己补读。
                 ArcAssets.EnsureFromDisk("init");
