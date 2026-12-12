@@ -7,8 +7,8 @@
 
 | | 版本 | DLL SHA-256 | 状态 |
 | --- | --- | --- | --- |
-| **最新开发版** | `build\latest`（49 源文件，0 Transpiler） | `39E10EB42F712AB6C33710D01EFCEC216B1AFEDA8728533F7E3F344E489FCEBB` | 0 警告 0 错误；`appraisal`(172) + `texts`(33) 全绿；对游戏 1.0.1.5 编译通过 |
-| **最新零能力公开版** | `build\public`（`-PublicRelease`，v0.2.12） | `FC974BEA7EDADFDEFF976474266E27E2CCC8700E1108AD94616B3603FC5F1EE6` | 0 警告 0 错误；`ModScanner` `Refused: False` 空能力；conflict_scan ERROR=0；五道门禁全过；1.0.1.5 兼容复核（92 处补丁目标零缺失）+ 真机到主菜单（Harmony 62 挂载、零 ERROR），**未进档复验、未发布** |
+| **最新开发版** | `build\latest`（49 源文件，0 Transpiler） | `43E92350E79B3457C3DF82CEE2B07AD061D8D23DA694ABB7C83A409344E3C9C1` | 0 警告 0 错误；`appraisal`(172) + `texts`(33) 全绿；对游戏 1.0.1.5 编译通过 |
+| **最新零能力公开版** | `build\public`（`-PublicRelease`，v0.2.12） | `D9BDDBD22FFCEACB85578B1B27309C524CEA8C4715DC57296DC7E3DBD515D58B` | 0 警告 0 错误；`ModScanner` `Refused: False` 空能力；conflict_scan ERROR=0；五道门禁全过；1.0.1.5 兼容复核 + 真机进 Slot 1（Harmony 61 挂载、零 ERROR），**终局事件未实测、未发布** |
 | **最新已上线工坊包** | v0.2.11（r5，`3846263529`，2026-12-04） | 未单独归档（见 r5 记录） | 零能力公开包（`fileSize=5952444`、`Public`、`banned=False`）；盗版碟挂原版低级违禁品、罚款按价值三成且保底不清零、台词「六号环」改回下层区（未真机复验） |
 
 宿主 `Assembly-CSharp.dll`：`7736DA3FF7D3278D7EEA21E7205D1B19FEF173643C4F86CAD034C829B9997D6D`（游戏 1.0.1.5，2026-12-11 22:24 更新；旧值 `725CB999…B1D05` 属 1.0 之前）
@@ -18,8 +18,9 @@
 - **本体更新到 1.0.1.5（2026-12-11 22:24，`VERSION 101-Rev5`）**：`Assembly-CSharp.dll` SHA-256 `725CB999…B1D05` → `7736DA3F…97D6D`，类型数 948 → 993。与电玩相关的增量：`NegociationUIManager.OnOfferAcceptClick` 多出 `gunOrderData.isItemReward` 的「奖励挑枪」分支、`GunOrderItemReward`；`StoreEventManager.ActivateEvent` 加 `activeEventsVersion++`；`ShowcaseHelper.GetDisplayCasePrediction` 里废墟机器灯牌的条目 `machine_scrapper` → `rm_scav`；`TooltipUseHelper` 加废墟机器拆解提示；`PlayerStore.SaveGame` 加 `HiddenStashHelper.ParkForSave()` 与 `dumpingGroundStashInvJSON`；`TypeHelper` 新增 `SECURITY_SUPPLY` 类型。
 - **结论：1.0.1.5 本身不需要电玩改任何一行。** 对 1.0.1.5 的 `Managed` 编译 0 警告 0 错误；92 处 Harmony 补丁目标逐条比对反编译产物，类型/方法/签名零缺失；上面那些改动过的原版方法逐个读过新旧实现——本模组对应补丁是「只认自己那单才接管」的 Prefix（`ArcIntel.TakeOver` 有 `Offers` 表挡着、`ArcRepair.IsRepairPair` 挡着）或追加型 Postfix，原版加分支不会踩到我们，我们也不会吞掉原版新分支。本轮唯一的源码改动是下面那条重复 Harmony 实例加固。
 - **清单**：`<ModVersion>` 0.2.11 → 0.2.12；`<GameVersions>` 由 `0.46D` 改为 `1.0.1.*`——`0.46D` 是 1.0 之前的编号，原版 `ModGameVersion.Check` 会把它判成 `Legacy` 直接忽略，等于没有版本门；`1.0.1.*` 走前缀匹配，1.0.1.x 系列不再挂黄标。
+- **改走官方接口：终局判定不再打 `PlayerStore.ExecuteGameOver` 的 Prefix（`src/ArcPiracy.cs`）**。1.0.1.5 的原版在 `ExecuteGameOver` 里自己发 `ModHook.FireOnGameOver`，于是改成 `Register()` 里订阅 `ModHook.OnGameOver`、`Unregister()` 里退订，删掉 `ArcPiracyGameOverPatch`。Harmony 挂载数 62 → 61。
 - **加固：第三方模组夹带我们的 DLL 时把重复 Harmony 实例拆掉（`src/ArcadeMod.cs`）**。原版 `ModLoader` 按 manifest.ID 建 Harmony 实例再 `PatchAll(assembly)`，一旦有人的文件夹里塞了我们的 `DeepSpaceArcade.dll` 却用自己的 ID，同一批 62 个补丁会被挂两遍（估价扣减、加价这类数值翻倍）。`Init` 里认到 `manifest.ID != ModId` 就 `UnpatchAll("mod." + 外来ID)` 并退出。本机 82 个工坊条目里暂未发现夹带电玩 DLL 的，这一条是按角色模组那边踩到的同一个坑对称补上的。
-- **验了什么**：五道门禁全 PASS（开发版 `39E10EB4…E489FCEBB`、公开版零能力 `Refused: False` `FC974BEA…FC5F1EE6`、`appraisal` 172 + `texts` 33 全绿、conflict_scan ERROR=0 WARN=15 INFO=5、工作区洁净），装机 SHA-256 与 `build\public` 一致。**真机到主菜单（82 个工坊条目同装）**：`[ModLoader] Harmony: 62 method(s) patched` → `Initialized: 深空电玩 v0.2.12`，`Player.log` 里本模组零 ERROR / 零异常。**未进档复验 1.0.1.5 存档**。
+- **验了什么**：五道门禁全 PASS（开发版 `43E92350…E3C9C1`、公开版零能力 `Refused: False` `D9BDDBD2…D515D58B`、`appraisal` 172 + `texts` 33 全绿、conflict_scan ERROR=0 WARN=15 INFO=5、工作区洁净），装机 SHA-256 与 `build\public` 一致。**真机进 Slot 1（day 13，82 个工坊条目同装）**：`Harmony: 61 method(s) patched` → `Initialized: 深空电玩 v0.2.12`，本模组零 ERROR。**未实测**：终局事件（`ModHook.OnGameOver` 订阅是否真的接上，要等一次 game over 才知道）。
 
 ### 本轮改动（2026-12-07，未发版：7699 银狼电话偶发丢号根治 · 工坊留言反馈）
 

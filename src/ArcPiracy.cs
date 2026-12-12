@@ -75,6 +75,9 @@ namespace DeepSpaceArcade
             StoreClientListDict.storeClientDict[IdJudge] = CreateJudge;
             ModHook.OnGameLoadedNormal += ResetRuntime;
             ModHook.OnGenerateCustomerLate += OnDailyTick;
+            // 1.0.1.5 起原版 ExecuteGameOver 自己会发 ModHook.FireOnGameOver，
+            // 不再需要打 PlayerStore.ExecuteGameOver 的 Prefix。
+            ModHook.OnGameOver += OnVanillaGameOver;
             _hooked = true;
         }
 
@@ -165,7 +168,8 @@ namespace DeepSpaceArcade
 
         internal static void ObserveLuckRoll(bool saved) { if (_inInspection && saved) _luckSaved = true; }
         internal static void ObserveVanillaArrest() { if (_inInspection) _vanillaArrestPath = true; }
-        internal static void NoteVanillaGameOver() { _vanillaTerminal = true; }
+        /// <summary>ModHook.OnGameOver 的落地：记下「这次终局是原版自己判的」，别再把盗版结算算一遍。</summary>
+        private static void OnVanillaGameOver(string endingId) { _vanillaTerminal = true; }
 
         private static bool IsSeizablePirateDisc(GameItem item)
         {
@@ -410,6 +414,7 @@ namespace DeepSpaceArcade
             {
                 ModHook.OnGameLoadedNormal -= ResetRuntime;
                 ModHook.OnGenerateCustomerLate -= OnDailyTick;
+                ModHook.OnGameOver -= OnVanillaGameOver;
                 _hooked = false;
             }
             ResetRuntime();
@@ -478,17 +483,6 @@ namespace DeepSpaceArcade
                 if (bp != null) ArcPiracy.OnClientArrived(bp);
             }
             catch (Exception e) { ArcLog.Error("piracy arrival postfix failed", e); }
-        }
-    }
-
-    [HarmonyPriority(Priority.Normal)]
-    [HarmonyPatch(typeof(PlayerStore), "ExecuteGameOver", new Type[] { typeof(string) })]
-    internal static class ArcPiracyGameOverPatch
-    {
-        private static void Prefix()
-        {
-            try { ArcPiracy.NoteVanillaGameOver(); }
-            catch (Exception e) { ArcLog.Error("piracy ExecuteGameOver prefix failed", e); }
         }
     }
 
