@@ -8,10 +8,17 @@
 | | 版本 | DLL SHA-256 | 状态 |
 | --- | --- | --- | --- |
 | **最新开发版** | `build\latest`（49 源文件，0 Transpiler） | `8FD87ECD9AEB5EBC38FD6EE038F08C359F3B9E8A8153E1C58A38A35881680738` | 0 警告 0 错误；`appraisal`(172) + `texts`(33) 全绿 |
-| **最新零能力公开版** | `build\public`（`-PublicRelease`） | `1D3355B62BDACABA9D639D48B99DF5DC0CF35786CF089880773AE938D534CBE0` | 0 警告 0 错误；`ModScanner` `Refused: False` 空能力；conflict_scan ERROR=0；五道门禁全过，**未真机复验、未发布** |
+| **最新零能力公开版** | `build\public`（`-PublicRelease`，v0.2.12） | `1D3355B62BDACABA9D639D48B99DF5DC0CF35786CF089880773AE938D534CBE0` | 0 警告 0 错误；`ModScanner` `Refused: False` 空能力；conflict_scan ERROR=0；五道门禁全过；1.0.1.5 兼容复核（92 处补丁目标零缺失，DLL 与 12-07 逐字节一致），**未真机复验、未发布** |
 | **最新已上线工坊包** | v0.2.11（r5，`3846263529`，2026-12-04） | 未单独归档（见 r5 记录） | 零能力公开包（`fileSize=5952444`、`Public`、`banned=False`）；盗版碟挂原版低级违禁品、罚款按价值三成且保底不清零、台词「六号环」改回下层区（未真机复验） |
 
-宿主 `Assembly-CSharp.dll`：`725CB999D019DFF1FF31BED353C7F9BB8D81A7605A15DE1F80F5A3A6CF7B1D05`
+宿主 `Assembly-CSharp.dll`：`7736DA3FF7D3278D7EEA21E7205D1B19FEF173643C4F86CAD034C829B9997D6D`（游戏 1.0.1.5，2026-12-11 22:24 更新；旧值 `725CB999…B1D05` 属 1.0 之前）
+
+### 本轮改动（2026-12-12，v0.2.12：适配游戏本体 1.0.1.5 · 代码零改动，只动清单与版本门）
+
+- **本体更新到 1.0.1.5（2026-12-11 22:24，`VERSION 101-Rev5`）**：`Assembly-CSharp.dll` SHA-256 `725CB999…B1D05` → `7736DA3F…97D6D`，类型数 948 → 993。与电玩相关的增量：`NegociationUIManager.OnOfferAcceptClick` 多出 `gunOrderData.isItemReward` 的「奖励挑枪」分支、`GunOrderItemReward`；`StoreEventManager.ActivateEvent` 加 `activeEventsVersion++`；`ShowcaseHelper.GetDisplayCasePrediction` 里废墟机器灯牌的条目 `machine_scrapper` → `rm_scav`；`TooltipUseHelper` 加废墟机器拆解提示；`PlayerStore.SaveGame` 加 `HiddenStashHelper.ParkForSave()` 与 `dumpingGroundStashInvJSON`；`TypeHelper` 新增 `SECURITY_SUPPLY` 类型。
+- **结论：49 个源文件一行都不用改。** 对 1.0.1.5 的 `Managed` 编译 0 警告 0 错误；92 处 Harmony 补丁目标逐条比对反编译产物，类型/方法/签名零缺失；上面那些改动过的原版方法逐个读过新旧实现——本模组对应补丁是「只认自己那单才接管」的 Prefix（`ArcIntel.TakeOver` 有 `Offers` 表挡着、`ArcRepair.IsRepairPair` 挡着）或追加型 Postfix，原版加分支不会踩到我们，我们也不会吞掉原版新分支。产物 SHA-256 与 12-07 那次构建**逐字节一致**（`<Deterministic>true</Deterministic>` + 源码未改）。
+- **清单**：`<ModVersion>` 0.2.11 → 0.2.12；`<GameVersions>` 由 `0.46D` 改为 `1.0.1.*`——`0.46D` 是 1.0 之前的编号，原版 `ModGameVersion.Check` 会把它判成 `Legacy` 直接忽略，等于没有版本门；`1.0.1.*` 走前缀匹配，1.0.1.x 系列不再挂黄标。
+- **验了什么**：五道门禁全 PASS（开发版 `8FD87ECD…81680738`、公开版零能力 `Refused: False` `1D3355B6…D534CBE0`、`appraisal` 172 + `texts` 33 全绿、conflict_scan ERROR=0 WARN=15 INFO=5、工作区洁净），装机 SHA-256 与 `build\public` 一致。**未真机复验 1.0.1.5 存档**（本轮只做到编译 + 门禁 + 装机）。
 
 ### 本轮改动（2026-12-07，未发版：7699 银狼电话偶发丢号根治 · 工坊留言反馈）
 
