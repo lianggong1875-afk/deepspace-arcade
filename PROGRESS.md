@@ -9,7 +9,7 @@
 | --- | --- | --- | --- |
 | **最新开发版** | `build\latest`（49 源文件，0 Transpiler） | `6F4F3CE11EDC6A72AE0DAD8FA7FF55C3C12BF4BC28AF7F8A67C7C17014BABFDE` | 0 警告 0 错误；`appraisal`(172) + `texts`(33) 全绿；对游戏 1.0.1.5 编译通过 |
 | **最新零能力公开版** | `build\public`（`-PublicRelease`，v0.2.14） | `29CEC4392424E8ADC690432AB9A1FB4561F16DD642BC5F72E6CE3006951DF351` | 0 警告 0 错误；`ModScanner` `Refused: False` 空能力；conflict_scan ERROR=0；已装机，**本轮纯文案与简介去八股，未另做真机复验** |
-| **最新已上线工坊包** | v0.2.13（r7，`3846263529`，2026-12-12） | `FDAEED06CB2EA3DDA08F16F19DA405809DCA787B216AEED6C7F2477BAC98EC5A` | 零能力公开包（`fileSize=5952958`、`Public`、`banned=False`、`updated=2026-12-12 15:43`）已上传并 `-VerifyOnly` 复核 |
+| **最新已上线工坊包** | v0.2.14（r8，`3846263529`，2026-12-12） | `29CEC4392424E8ADC690432AB9A1FB4561F16DD642BC5F72E6CE3006951DF351` | 零能力公开包（`fileSize=5952762`、`Public`、`banned=False`、`updated=2026-12-12 16:39`）已上传；双语言槽简介（1711 字/37 行）回读 `MATCH=True` |
 
 宿主 `Assembly-CSharp.dll`：`7736DA3FF7D3278D7EEA21E7205D1B19FEF173643C4F86CAD034C829B9997D6D`（游戏 1.0.1.5，2026-12-11 22:24 更新；旧值 `725CB999…B1D05` 属 1.0 之前）
 
