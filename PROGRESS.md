@@ -7,13 +7,19 @@
 
 | | 版本 | DLL SHA-256 | 状态 |
 | --- | --- | --- | --- |
-| **最新开发版** | `build\latest`（49 源文件，0 Transpiler） | `56206F5D33320D2E61730B8A1B2C28220EC1E060C320574312CED294EBF821E2` | 0 警告 0 错误；`appraisal`(172) + `texts`(33) 全绿；对游戏 1.0.1.5 编译通过 |
-| **最新零能力公开版** | `build\public`（`-PublicRelease`，v0.2.12） | `FDAEED06CB2EA3DDA08F16F19DA405809DCA787B216AEED6C7F2477BAC98EC5A` | 0 警告 0 错误；`ModScanner` `Refused: False` 空能力；conflict_scan ERROR=0；五道门禁全过；1.0.1.5 兼容复核 + 真机进 Slot 1（Harmony 61 挂载、零 ERROR），**终局事件未实测、未发布** |
+| **最新开发版** | `build\latest`（49 源文件，0 Transpiler） | `6F4F3CE11EDC6A72AE0DAD8FA7FF55C3C12BF4BC28AF7F8A67C7C17014BABFDE` | 0 警告 0 错误；`appraisal`(172) + `texts`(33) 全绿；对游戏 1.0.1.5 编译通过 |
+| **最新零能力公开版** | `build\public`（`-PublicRelease`，v0.2.14） | `29CEC4392424E8ADC690432AB9A1FB4561F16DD642BC5F72E6CE3006951DF351` | 0 警告 0 错误；`ModScanner` `Refused: False` 空能力；conflict_scan ERROR=0；已装机，**本轮纯文案与简介去八股，未另做真机复验** |
 | **最新已上线工坊包** | v0.2.13（r7，`3846263529`，2026-12-12） | `FDAEED06CB2EA3DDA08F16F19DA405809DCA787B216AEED6C7F2477BAC98EC5A` | 零能力公开包（`fileSize=5952958`、`Public`、`banned=False`、`updated=2026-12-12 15:43`）已上传并 `-VerifyOnly` 复核 |
 
 宿主 `Assembly-CSharp.dll`：`7736DA3FF7D3278D7EEA21E7205D1B19FEF173643C4F86CAD034C829B9997D6D`（游戏 1.0.1.5，2026-12-11 22:24 更新；旧值 `725CB999…B1D05` 属 1.0 之前）
 
-### 本轮改动（2026-12-12，v0.2.12：适配游戏本体 1.0.1.5 · 代码零改动，只动清单与版本门）
+### 本轮改动（2026-12-12，v0.2.14：工坊简介/清单去八股重写 + 银狼新手引导/卡单穿帮句润色）
+
+- **工坊简介与 `manifest.xml` 重写（`docs/workshop-desc.txt`、`manifest.xml`）**：对齐 1.0.1.5 适配与 v0.2.14 现状；开篇用银狼上门立画面，去掉客服结语和开发黑话；更新日志改为玩家可读人话；精炼 `manifest.xml` `<Description>`。
+- **银狼台词微调（`src/ArcSilverWolfLines.cs`）**：去掉新手教程 L53/L56 的「第一……第二……」说明书编号腔，以及电话卡单兜底里「刚才那单漏排了」「老档卡住了」「重置配送状态」等出戏的开发词；散客、行情、盗版查扣等原本写得克制的台词一字未动。
+- **验证**：开发版 `6F4F3CE1…14BABFDE`、公开版零能力 `29CEC439…51DF351` 均为 0 警告 0 错误，`appraisal`(172) + `texts`(33) 全绿，`conflict_scan` ERROR=0。
+
+### 上轮改动（2026-12-12，v0.2.12–0.2.13：适配游戏本体 1.0.1.5）
 
 - **本体更新到 1.0.1.5（2026-12-11 22:24，`VERSION 101-Rev5`）**：`Assembly-CSharp.dll` SHA-256 `725CB999…B1D05` → `7736DA3F…97D6D`，类型数 948 → 993。与电玩相关的增量：`NegociationUIManager.OnOfferAcceptClick` 多出 `gunOrderData.isItemReward` 的「奖励挑枪」分支、`GunOrderItemReward`；`StoreEventManager.ActivateEvent` 加 `activeEventsVersion++`；`ShowcaseHelper.GetDisplayCasePrediction` 里废墟机器灯牌的条目 `machine_scrapper` → `rm_scav`；`TooltipUseHelper` 加废墟机器拆解提示；`PlayerStore.SaveGame` 加 `HiddenStashHelper.ParkForSave()` 与 `dumpingGroundStashInvJSON`；`TypeHelper` 新增 `SECURITY_SUPPLY` 类型。
 - **结论：1.0.1.5 本身不需要电玩改任何一行。** 对 1.0.1.5 的 `Managed` 编译 0 警告 0 错误；92 处 Harmony 补丁目标逐条比对反编译产物，类型/方法/签名零缺失；上面那些改动过的原版方法逐个读过新旧实现——本模组对应补丁是「只认自己那单才接管」的 Prefix（`ArcIntel.TakeOver` 有 `Offers` 表挡着、`ArcRepair.IsRepairPair` 挡着）或追加型 Postfix，原版加分支不会踩到我们，我们也不会吞掉原版新分支。本轮唯一的源码改动是下面那条重复 Harmony 实例加固。

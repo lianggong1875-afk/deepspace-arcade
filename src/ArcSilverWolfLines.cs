@@ -50,13 +50,13 @@ namespace DeepSpaceArcade
             "外环什么都不缺，前提是你分得清真假。听好了，新手教程我只讲一遍——跳过的话，亏了可没法读档重来。";
 
         internal const string IntroLine5 =
-            "第一，这儿流通的游戏盘多半是盗版。颜色不对、封条动过、内圈没防伪码，拿放大镜看一眼就知道。至于你要不要自己弄台刻录机……随你便咯。";
+            "先说游戏盘，这儿流通的大半是私刻的。盘面偏色、封条动过、内圈没防伪码，拿放大镜扫一眼就露馅。至于你自己想不想弄台刻录机……随你便咯。";
 
         internal const string IntroLine6 =
-            "第二，空间站里翻新的显卡和内存到处都是，有磨损痕迹的根本卖不上价。不过用整备套件处理干净，照样能卖出好价钱。要是凑齐空机箱、显卡和两条内存，直接装成整机卖会划算得多。";
+            "还有显卡和内存，拆机翻新的满地都是，带磨损的根本卖不上价。不过拿整备套件收拾干净就能当良品出，要是凑齐空机箱、显卡和两条内存，直接装成整机卖划算得多。";
 
         internal const string IntroLine7 =
-            "两本鉴别手册和几张试手的光盘放柜台上了，算送你的新手礼包。顺便记一下这个号码——7699，缺刻录机、镜像芯片或者整备工具的话，直接打给我。";
+            "两本手册和几张盘放柜台上了，算送你的。号码记一下——7699，缺刻录机、镜像芯片或者工具，直接打过来。";
 
         internal const string IntroReplyEnd = "记下了，合作愉快。";
 
@@ -125,16 +125,16 @@ namespace DeepSpaceArcade
             "上一单已经排上了，明天开店第一位给你送过去，别急着催。";
 
         internal const string PhonePendingAtDoor =
-            "人已经在你店门口排着队了，按铃叫下一位就能收货。要是真卡单了也可以先取消重下。";
+            "人都在你店门口等着了，按铃叫下一位就行。要是没叫进来，先撤单重下。";
 
         internal const string PhonePendingDispatchedNow =
-            "刚才那单漏排了，我已经把送货排到你店门口下一位了，挂完按铃就能收货；要重选也能直接取消。";
+            "刚才那单卡在排期里了，刚帮你捅到门口第一位，挂完按铃就能收；想重选也能直接撤。";
 
         internal const string PhonePendingNextOpen =
-            "这单已经排在下次开店第一位了，拉闸营业就能收货；要是老档卡住了也可以直接取消重下。";
+            "这单排在下次开门第一位了，拉闸营业就到；真卡住了就先撤单重下。";
 
         internal const string PhoneOptPendingKeep = "[行，按原单收货]";
-        internal const string PhoneOptPendingCancel = "[取消这单，重置配送状态]";
+        internal const string PhoneOptPendingCancel = "[撤掉这单，重新下]";
 
         internal const string PhonePendingKeepReply =
             "行，留意门口吧，货到柜台直接结账。挂了。";
