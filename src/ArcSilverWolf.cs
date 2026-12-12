@@ -1160,4 +1160,17 @@ namespace DeepSpaceArcade
         }
     }
 
+    /// <summary>
+    /// 拿起电话前也补一次 7699，覆盖不开电话簿直接手拨数字的场景。
+    /// </summary>
+    [HarmonyPatch(typeof(PhoneUIManager), "OpenUI", new Type[0])]
+    internal static class ArcSilverWolfPhoneOpenPatch
+    {
+        private static void Prefix()
+        {
+            try { ArcSilverWolf.EnsurePhoneRegistered(); }
+            catch (Exception e) { ArcLog.Error("silver wolf phone open ensure failed", e); }
+        }
+    }
+
 }

@@ -9,7 +9,7 @@ namespace DeepSpaceArcade
     ///
     /// 规则：
     ///   · 旁听原版 ContrabandHelper.StartInspection / DisposeContraband（排除假督察 wanted9、伪装盒放过、失窃件与锁定件）；
-    ///   · 查获盗版盘时当场没收并计附加罚款（1× unitValue），非逮捕/幸运放过路径下结算罚款；
+    ///   · 盗版盘已按低危违禁品（CONTRABAND_LEVEL_LOW）登记，安检点破但不没收，非逮捕/幸运放过路径下按货值三成罚款（保底留一成现金且不少于 50）；
     ///   · 累计查获达到 watermark + 40 份时立案：次日派发行商代理律师送函，送达次日派治安裁决官送达裁决；
     ///   · 每个存档仅有 1 次保释机会（1500 信用点）；拒付或机会已用尽则走原版逮捕结局；
     ///   · 台账以简单键值对存在 PlayerStore.itemDisplayNameCache["__arcade_piracy__"]，不改原版存档结构。
@@ -30,8 +30,8 @@ namespace DeepSpaceArcade
         internal const int CashKeepFloor = 50;
 
         // 文案定稿
-        internal const string SeizureNotice = "这些盘不在发行登记里。查扣的货和应缴款都在单子上。";
-        internal const string ReceiptBody = "本次查扣的光盘已移交保管。缴款状态以本单登记为准。";
+        internal const string SeizureNotice = "这些盘不在发行登记里。涉事记录和三成罚金都记在单子上了。";
+        internal const string ReceiptBody = "本次涉事光盘已登记在案（未没收）；累计记录已达移交门槛，后续将由发行商方面跟进。";
         internal const string LetterTitle = "关于未获授权发行的正式通知";
         internal const string LetterBody =
             "本所代表相关发行商发函。治安部门已移交该店的多次查扣记录。本所已要求将相关记录一并提交裁决。"
