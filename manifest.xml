@@ -3,7 +3,7 @@
   <ID>deepspace_arcade</ID>
   <Name>深空电玩</Name>
   <Author>liangongqianxia</Author>
-  <ModVersion>0.2.14</ModVersion>
+  <ModVersion>0.2.15</ModVersion>
   <Description>二手电玩与装机生意：8 款原创正版/盗版游戏光盘（放大镜验真伪、盗版属低危违禁品）、带运行动画的光盘刻录机与夹层收纳盒、显卡/内存/拼装整机与翻新整备、每周热门大作与 PGA 行情事件、11 位新客源与专属霓虹灯牌、银狼四态立绘引导与 7699 订货专线，外加两个新开局特性。零额外权限，不改存档结构，与《深空当铺 · 可能是群友》互相独立。</Description>
   <GameVersions>
     <Version>1.0.1.*</Version>

@@ -7,13 +7,18 @@
 
 | | 版本 | DLL SHA-256 | 状态 |
 | --- | --- | --- | --- |
-| **最新开发版** | `build\latest`（49 源文件，0 Transpiler） | `6F4F3CE11EDC6A72AE0DAD8FA7FF55C3C12BF4BC28AF7F8A67C7C17014BABFDE` | 0 警告 0 错误；`appraisal`(172) + `texts`(33) 全绿；对游戏 1.0.1.5 编译通过 |
-| **最新零能力公开版** | `build\public`（`-PublicRelease`，v0.2.14） | `29CEC4392424E8ADC690432AB9A1FB4561F16DD642BC5F72E6CE3006951DF351` | 0 警告 0 错误；`ModScanner` `Refused: False` 空能力；conflict_scan ERROR=0；已装机，**本轮纯文案与简介去八股，未另做真机复验** |
+| **最新开发版** | `build\latest`（49 源文件，0 Transpiler） | `CCF76DF2DEBEDEF1E355E5C81D92C9FFFB36E3AD925E29E851FE4066B18432A3` | 0 警告 0 错误；`appraisal`(172) + `texts`(33) 全绿；对游戏 1.0.1.5 编译通过 |
+| **最新零能力公开版** | `build\public`（`-PublicRelease`，v0.2.15） | `6AABE064CEDFDD54118271309616FC2ACE0A31828BEB2BCD17B8D05A9D43AFA9` | 0 警告 0 错误；`ModScanner` `Refused: False` 空能力；conflict_scan ERROR=0；已装机，**未另进真机复测** |
 | **最新已上线工坊包** | v0.2.14（r8，`3846263529`，2026-12-12） | `29CEC4392424E8ADC690432AB9A1FB4561F16DD642BC5F72E6CE3006951DF351` | 零能力公开包（`fileSize=5952762`、`Public`、`banned=False`、`updated=2026-12-12 16:39`）已上传；双语言槽简介（1711 字/37 行）回读 `MATCH=True` |
 
 宿主 `Assembly-CSharp.dll`：`7736DA3FF7D3278D7EEA21E7205D1B19FEF173643C4F86CAD034C829B9997D6D`（游戏 1.0.1.5，2026-12-11 22:24 更新；旧值 `725CB999…B1D05` 属 1.0 之前）
 
-### 本轮改动（2026-12-12，v0.2.14：工坊简介/清单去八股重写 + 银狼新手引导/卡单穿帮句润色）
+### 本轮改动（2026-12-12，v0.2.15：补 7699 手拨自愈 + 修正盗版光盘安检弹窗与工坊简介不符）
+
+- **补齐 7699 手拨入口自愈（`src/ArcSilverWolf.cs`）**：在 `PhoneBookUIManager.OpenUI` Prefix 外补 `PhoneUIManager.OpenUI` Prefix，不开电话簿直接手拨 `7699` 也能先补号。
+- **盗版光盘安检提示与工坊简介对齐实机（`src/ArcPiracy.cs`、`docs/workshop-desc.txt`）**：原版 1.0.1.5 对低危违禁品（`CONTRABAND_LEVEL_LOW`）与 `ArcPiracy` 均已不没收光盘、只按三成罚款并保底留一成/50 现金，但旧提示词仍写「查扣的光盘已移交保管」、工坊简介也误写「会没收货物」，现全部改回准确口径。
+
+### 上轮改动（2026-12-12，v0.2.14：工坊简介/清单去八股重写 + 银狼新手引导/卡单穿帮句润色）
 
 - **工坊简介与 `manifest.xml` 重写（`docs/workshop-desc.txt`、`manifest.xml`）**：对齐 1.0.1.5 适配与 v0.2.14 现状；开篇用银狼上门立画面，去掉客服结语和开发黑话；更新日志改为玩家可读人话；精炼 `manifest.xml` `<Description>`。
 - **银狼台词微调（`src/ArcSilverWolfLines.cs`）**：去掉新手教程 L53/L56 的「第一……第二……」说明书编号腔，以及电话卡单兜底里「刚才那单漏排了」「老档卡住了」「重置配送状态」等出戏的开发词；散客、行情、盗版查扣等原本写得克制的台词一字未动。
