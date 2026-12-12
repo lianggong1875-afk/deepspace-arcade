@@ -9,7 +9,7 @@
 | --- | --- | --- | --- |
 | **最新开发版** | `build\latest`（49 源文件，0 Transpiler） | `56206F5D33320D2E61730B8A1B2C28220EC1E060C320574312CED294EBF821E2` | 0 警告 0 错误；`appraisal`(172) + `texts`(33) 全绿；对游戏 1.0.1.5 编译通过 |
 | **最新零能力公开版** | `build\public`（`-PublicRelease`，v0.2.12） | `FDAEED06CB2EA3DDA08F16F19DA405809DCA787B216AEED6C7F2477BAC98EC5A` | 0 警告 0 错误；`ModScanner` `Refused: False` 空能力；conflict_scan ERROR=0；五道门禁全过；1.0.1.5 兼容复核 + 真机进 Slot 1（Harmony 61 挂载、零 ERROR），**终局事件未实测、未发布** |
-| **最新已上线工坊包** | v0.2.12（r6，`3846263529`，2026-12-12） | `D9BDDBD22FFCEACB85578B1B27309C524CEA8C4715DC57296DC7E3DBD515D58B` | 线上包就是这份（`fileSize=5952958`、`Public`、`banned=False`、`updated=2026-12-12 15:10`）；本地 `build\public` 之后又进了两处加固（见 0a 末尾），**尚未发版** |
+| **最新已上线工坊包** | v0.2.13（r7，`3846263529`，2026-12-12） | `FDAEED06CB2EA3DDA08F16F19DA405809DCA787B216AEED6C7F2477BAC98EC5A` | 零能力公开包（`fileSize=5952958`、`Public`、`banned=False`、`updated=2026-12-12 15:43`）已上传并 `-VerifyOnly` 复核 |
 
 宿主 `Assembly-CSharp.dll`：`7736DA3FF7D3278D7EEA21E7205D1B19FEF173643C4F86CAD034C829B9997D6D`（游戏 1.0.1.5，2026-12-11 22:24 更新；旧值 `725CB999…B1D05` 属 1.0 之前）
 
