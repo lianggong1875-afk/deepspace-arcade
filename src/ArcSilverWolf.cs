@@ -102,83 +102,62 @@ namespace DeepSpaceArcade
             catch (Exception e) { ArcLog.Error("silver wolf unregister failed", e); }
         }
 
-        // ---- ES3 写盘剥离（卸载零蓝字：摘除 PhoneClientDict[7699] 与 futurStoreClientIdQueue/DayQueue 中的 arc_* 成对项） ----
-        private static StorePhoneClient _detachedPhone;
-        private static int _restoreFailures;
-        private static readonly List<KeyValuePair<string, int>> _detachedFutureQueue = new List<KeyValuePair<string, int>>();
-
-        internal static void DetachForSave()
+        // 存档只临时隐藏本模组的电话和客人；恢复原集合与原排队顺序。
+        internal sealed class SaveEntries
         {
-            // 上一次没写回去的暂存不能在这里抹掉：清空只在 RestoreAfterSave 真写回之后发生。
-            // 这里一清，字典里又没有 7699，下一次 Restore 就无从补起 —— 一次失败等于永久丢号。
-            _detachedFutureQueue.Clear();
-            PlayerStore store = ArcHost.Store;
-            if (store == null) return;
+            private readonly Dictionary<long, StorePhoneClient> _phones;
+            private readonly List<string> _ids;
+            private readonly List<int> _days;
+            private readonly List<(int Index, string Id, int Days)> _queued = new List<(int, string, int)>();
+            private StorePhoneClient _phone;
+            private bool _phoneRemoved;
 
-            if (store.PhoneClientDict != null && store.PhoneClientDict.TryGetValue(ArcSilverWolfLines.PhoneNumber, out StorePhoneClient phone))
+            internal SaveEntries(PlayerStore store)
             {
-                _detachedPhone = phone;
-                store.PhoneClientDict.Remove(ArcSilverWolfLines.PhoneNumber);
+                _phones = store.PhoneClientDict;
+                _ids = store.futurStoreClientIdQueue;
+                _days = store.futurStoreClientDayQueue;
             }
 
-            if (store.futurStoreClientIdQueue != null && store.futurStoreClientDayQueue != null)
+            internal void Detach()
             {
-                List<string> ids = store.futurStoreClientIdQueue;
-                List<int> days = store.futurStoreClientDayQueue;
-                for (int i = ids.Count - 1; i >= 0; i--)
+                long phoneNumber = ArcSilverWolfLines.PhoneNumber;
+                if (_phones != null && _phones.TryGetValue(phoneNumber, out _phone))
+                    _phoneRemoved = _phones.Remove(phoneNumber);
+
+                if (_ids == null || _days == null || _ids.Count != _days.Count) return;
+                for (int i = _ids.Count - 1; i >= 0; i--)
                 {
-                    string id = ids[i];
-                    if (id != null && id.StartsWith("arc_", StringComparison.Ordinal))
-                    {
-                        int dayVal = i < days.Count ? days[i] : 0;
-                        _detachedFutureQueue.Add(new KeyValuePair<string, int>(id, dayVal));
-                        ids.RemoveAt(i);
-                        if (i < days.Count) days.RemoveAt(i);
-                    }
+                    string id = _ids[i];
+                    if (id != ArcSilverWolfLines.ClientIdIntro && id != ArcSilverWolfLines.ClientIdSupply && id != ArcSilverWolfLines.ClientIdDelivery)
+                        continue;
+                    _queued.Add((i, id, _days[i]));
+                    _ids.RemoveAt(i);
+                    _days.RemoveAt(i);
                 }
             }
-        }
 
-        internal static void RestoreAfterSave()
-        {
-            PlayerStore store = ArcHost.Store;
-            if (store != null)
+            internal void Restore()
             {
-                if (_detachedPhone != null && store.PhoneClientDict != null)
+                if (_phoneRemoved && !_phones.ContainsKey(ArcSilverWolfLines.PhoneNumber))
+                    _phones.Add(ArcSilverWolfLines.PhoneNumber, _phone);
+                _phoneRemoved = false;
+
+                if (_queued.Count == 0) return;
+                if (_ids.Count != _days.Count)
                 {
-                    store.PhoneClientDict[ArcSilverWolfLines.PhoneNumber] = _detachedPhone;
+                    ArcLog.Warn("silver wolf future queue was changed during save; skipping restore into mismatched queues");
+                    return;
                 }
-                if (_detachedFutureQueue.Count > 0 && store.futurStoreClientIdQueue != null && store.futurStoreClientDayQueue != null)
+                for (int i = _queued.Count - 1; i >= 0; i--)
                 {
-                    List<string> ids = store.futurStoreClientIdQueue;
-                    List<int> days = store.futurStoreClientDayQueue;
-                    for (int i = _detachedFutureQueue.Count - 1; i >= 0; i--)
-                    {
-                        KeyValuePair<string, int> kv = _detachedFutureQueue[i];
-                        ids.Add(kv.Key);
-                        days.Add(kv.Value);
-                    }
+                    var entry = _queued[i];
+                    int index = Math.Min(entry.Index, _ids.Count);
+                    _ids.Insert(index, entry.Id);
+                    _days.Insert(index, entry.Days);
                 }
+                _queued.Clear();
             }
-            _detachedFutureQueue.Clear();
-
-            // 电话那格只有真写回字典之后才丢暂存。store 没了、字典没了、写入没落地，都算没写回：
-            // 暂存留着，下一次 DetachForSave 不再抹它，下一次 RestoreAfterSave 接着试。
-            if (_detachedPhone == null) return;
-
-            bool restored = store != null
-                            && store.PhoneClientDict != null
-                            && store.PhoneClientDict.ContainsKey(ArcSilverWolfLines.PhoneNumber);
-            if (restored)
-            {
-                _detachedPhone = null;
-                _restoreFailures = 0;
-                return;
-            }
-
-            _restoreFailures++;
-            if (_restoreFailures == 2)
-                ArcLog.Warn("silver wolf phone restore failed twice in a row, kept in memory for the next save");
         }
 
         /// <summary>读档后：名片自愈 + 待配送订单救活 + 老存档补排首次登门。</summary>

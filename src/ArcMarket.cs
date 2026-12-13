@@ -683,7 +683,7 @@ namespace DeepSpaceArcade
 
     /// <summary>
     /// P2-3：ArcMarket 存档事务守卫 —— SaveGame 前备份 __arcade_market__ 快照，
-    /// 仅当原版 SaveGame 完整执行（__runOriginal）才确认提交，异常中断则回滚旧值防半截写盘。
+    /// 原版 SaveGame 未运行或抛异常时恢复内存中的行情键；不等同于校验磁盘写入。
     /// </summary>
     [HarmonyPriority(Priority.Normal)]
     [HarmonyBefore("mod.freya_cornell")]
@@ -695,12 +695,14 @@ namespace DeepSpaceArcade
             internal bool HadKey;
             internal string OldValue;
             internal bool Committed;
+            internal Dictionary<string, string> Names;
+            internal ArcSilverWolf.SaveEntries Wolf;
         }
 
         // 重入深度计数：InitialSave() 内部调用 SaveGame()，防止内层 Prefix 覆写外层已摘除的电话/队列备份
         private static int _depth;
 
-        private static void Prefix(out MarketTx __state)
+        private static void Prefix(PlayerStore __instance, out MarketTx __state)
         {
             _depth++;
             if (_depth > 1)
@@ -708,16 +710,19 @@ namespace DeepSpaceArcade
                 __state = null;
                 return;
             }
-            __state = new MarketTx();
+            __state = new MarketTx
+            {
+                Names = __instance.itemDisplayNameCache,
+                Wolf = new ArcSilverWolf.SaveEntries(__instance)
+            };
             try
             {
-                PlayerStore store = ArcMarket.StoreOrNull();
-                if (store != null && store.itemDisplayNameCache != null)
-                    __state.HadKey = store.itemDisplayNameCache.TryGetValue(ArcMarket.StateKey, out __state.OldValue);
+                if (__state.Names != null)
+                    __state.HadKey = __state.Names.TryGetValue(ArcMarket.StateKey, out __state.OldValue);
             }
             catch (Exception e) { ArcLog.Error("market SaveGame tx backup failed", e); }
 
-            try { ArcSilverWolf.DetachForSave(); }
+            try { __state.Wolf.Detach(); }
             catch (Exception e) { ArcLog.Error("silver wolf SaveGame detach failed", e); }
         }
 
@@ -735,18 +740,17 @@ namespace DeepSpaceArcade
             {
                 try
                 {
-                    PlayerStore store = ArcMarket.StoreOrNull();
-                    if (store != null && store.itemDisplayNameCache != null)
+                    if (__state.Names != null)
                     {
-                        if (__state.HadKey) store.itemDisplayNameCache[ArcMarket.StateKey] = __state.OldValue;
-                        else store.itemDisplayNameCache.Remove(ArcMarket.StateKey);
+                        if (__state.HadKey) __state.Names[ArcMarket.StateKey] = __state.OldValue;
+                        else __state.Names.Remove(ArcMarket.StateKey);
                         ArcLog.Warn("market SaveGame aborted -> rolled back state snapshot");
                     }
                 }
                 catch (Exception e) { ArcLog.Error("market SaveGame tx rollback failed", e); }
             }
 
-            try { ArcSilverWolf.RestoreAfterSave(); }
+            try { __state.Wolf.Restore(); }
             catch (Exception e) { ArcLog.Error("silver wolf SaveGame restore failed", e); }
 
             return __exception;
